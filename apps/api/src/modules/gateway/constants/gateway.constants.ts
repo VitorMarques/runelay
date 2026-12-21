@@ -1,4 +1,4 @@
-export const GATEWAY_INFO = { name: "runelay", version: "1.3.3" };
+export const GATEWAY_INFO = { name: "runelay", version: "1.3.4" };
 
 export const GATEWAY_INSTRUCTIONS = [
   "runelay gives you every account the user connected (Gmail, GitHub, Linear, Drive...) plus their memories and skills, all through the execute tool.",
