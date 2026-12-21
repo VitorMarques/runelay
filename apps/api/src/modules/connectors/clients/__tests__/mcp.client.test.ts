@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { env } from "@/config/env";
@@ -159,6 +160,12 @@ describe("loadConnection session renewal", () => {
     });
     expect((await callOf(connected, "run")({})).error?.code).toBe("TOOL_FAILED");
     expect(redials).toBe(0);
+  });
+
+  test("reports a call rejected for missing auth as NEEDS_AUTH", async () => {
+    const expired = fakeClient(() => Promise.reject(new UnauthorizedError("token expired")));
+    const connected = await load(expired.client, async () => fakeClient(answer).client);
+    expect((await callOf(connected, "run")({})).error?.code).toBe("NEEDS_AUTH");
   });
 
   test("closes the stale client only after its pending calls settle", async () => {

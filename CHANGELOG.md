@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### API
+
+- A connector whose sign-in expires turns yellow ("Needs sign-in") on the first call that fails for lack of auth. Before, it stayed green until someone opened it and clicked Save and test, and agents got a generic `TOOL_FAILED`; now they get `NEEDS_AUTH`.
+
 ## v1.3.3
 
 ### Community catalog
