@@ -1,0 +1,22 @@
+{
+  "$schema": "../community.schema.json",
+  "id": "pilot-status",
+  "name": "Pilot Status",
+  "description": {
+    "en": "Give your AI agent a WhatsApp number",
+    "pt-BR": "Dê um WhatsApp ao seu agente de IA"
+  },
+  "url": "https://mcp.pilotstatus.com.br/mcp",
+  "auth": "oauth",
+  "tokenUrl": null,
+  "icon": null,
+  "category": "productivity",
+  "homepage": "https://pilotstatus.com.br/en/agents",
+  "repository": null,
+  "tools": [],
+  "submittedBy": {
+    "name": "Ismael Ash",
+    "github": "oismaelash"
+  },
+  "addedAt": "2026-12-21"
+}
