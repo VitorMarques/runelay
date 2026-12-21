@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.4
+
+### API keys
+
+- The "Key created" dialog lists each agent with its logo and an Install button that opens that agent's command or config, instead of showing every snippet at once.
+
+### Catalog
+
+- Guara Cloud and Pilot Status join the community catalog.
+
 ## v1.3.3
 
 ### Community catalog
