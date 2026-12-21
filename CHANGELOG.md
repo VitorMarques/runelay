@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.3
+
+### Community catalog
+
+- Community servers are read from `catalog/community/` when runelay is built, so an approved submission ships in the next release with no extra step from a maintainer.
+- Dependency updates (Hono, Vite, Motion and others).
+
 ## v1.3.2
 
 ### The Mac app updates itself
