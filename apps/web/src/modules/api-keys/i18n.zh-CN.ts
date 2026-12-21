@@ -35,6 +35,7 @@ export const apiKeysMessages: MessagesShape<typeof ptBR> = {
     empty: "此密钥还没有发起任何调用。",
   },
   snippets: {
+    install: "安装",
     copy: "复制 {client} 配置",
     allClients: "一次性全部配置",
     allClientsFile: "在你的电脑上",
