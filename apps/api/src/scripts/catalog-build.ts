@@ -14,9 +14,7 @@ const catalog = validateCommunityFiles(readCommunityFiles(join(root, "catalog/co
 for (const error of catalog.errors) console.error(error);
 if (catalog.errors.length > 0) process.exit(1);
 
-const outputs = [
-  ["catalog/community.schema.json", `${JSON.stringify(communityJsonSchema(), null, 2)}\n`],
-] as const;
+const outputs = [["catalog/community.schema.json", `${JSON.stringify(communityJsonSchema(), null, 2)}\n`]] as const;
 
 const stale = outputs.filter(([path, content]) => readRegularFile(join(root, path)) !== content);
 if (check) {

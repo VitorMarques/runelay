@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { communityEntrySchema, communityJsonSchema, isPublicHttpsUrl } from "@runelay/shared";
 import { BUILT_IN_CATALOG, CATALOG } from "@/modules/catalog/constants/catalog.constants";
-import { communitySections, normalizeCatalogUrl, validateCommunityFiles } from "@/modules/catalog/utils/community-catalog";
+import {
+  communitySections,
+  normalizeCatalogUrl,
+  validateCommunityFiles,
+} from "@/modules/catalog/utils/community-catalog";
 import { readCommunityFiles, readRegularFile } from "@/modules/catalog/utils/community-files";
 import { builtInCatalog, communityEntry, communityFile } from "./fixtures";
 

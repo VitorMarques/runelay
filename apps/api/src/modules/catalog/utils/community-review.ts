@@ -67,7 +67,9 @@ export const reviewCommunityCatalog = async ({
           .join("\n")
           .concat("\n")
       : "No new or changed community entries to probe.\n",
-    ...(ok ? ["Schema and uniqueness are in order."] : ["**Problems**", "", ...errors.map((error) => `- ${cell(error)}`)]),
+    ...(ok
+      ? ["Schema and uniqueness are in order."]
+      : ["**Problems**", "", ...errors.map((error) => `- ${cell(error)}`)]),
     "",
   ].join("\n");
   return { ok, markdown };
