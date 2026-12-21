@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { renderCommunityCatalog } from "@/modules/catalog/utils/community-catalog";
 import { REVIEW_MARKER, reviewCommunityCatalog } from "@/modules/catalog/utils/community-review";
 import type { ProbeResult } from "@/modules/catalog/utils/mcp-probe";
-import { builtInCatalog, communityEntry, communityFile } from "./fixtures";
-
-const record = (overrides: Record<string, unknown> = {}) => {
-  const { $schema: _schema, ...rest } = communityEntry(overrides);
-  return rest;
-};
+import { builtInCatalog, communityFile } from "./fixtures";
 
 const probing = (results: Record<string, ProbeResult>) => {
   const probed: string[] = [];
@@ -28,7 +22,6 @@ describe("reviewCommunityCatalog", () => {
     const review = await reviewCommunityCatalog({
       files: [unchanged, added],
       baseFiles: [unchanged],
-      generated: renderCommunityCatalog([record(), record({ id: "old-one", url: "https://old.example.org/mcp" })]),
       builtIn: builtInCatalog,
       probe,
     });
@@ -39,17 +32,15 @@ describe("reviewCommunityCatalog", () => {
     expect(review.markdown).toContain("| acme-crm | Acme CRM | oauth | oauth | - | pass |");
   });
 
-  test("reports a stale generated file and says when nothing needs a probe", async () => {
+  test("passes and says when nothing needs a probe", async () => {
     const review = await reviewCommunityCatalog({
       files: [],
       baseFiles: [],
-      generated: null,
       builtIn: builtInCatalog,
       probe: probing({}).probe,
     });
-    expect(review.ok).toBe(false);
+    expect(review.ok).toBe(true);
     expect(review.markdown).toContain("No new or changed community entries to probe.");
-    expect(review.markdown).toContain("community.generated.json is out of sync");
   });
 
   test("fails on auth mismatches, missing tools, unreachable servers and schema errors, escaping the text", async () => {
@@ -75,12 +66,7 @@ describe("reviewCommunityCatalog", () => {
         tools: [{ name: "a", description: null }],
       },
     });
-    const generated = renderCommunityCatalog(
-      ["down", "empty-none", "good-none", "mismatch"].map((id) =>
-        record(JSON.parse(files.find((file) => file.name === `${id}.json`)?.content ?? "{}")),
-      ),
-    );
-    const review = await reviewCommunityCatalog({ files, baseFiles: [], generated, builtIn: builtInCatalog, probe });
+    const review = await reviewCommunityCatalog({ files, baseFiles: [], builtIn: builtInCatalog, probe });
     expect(review.ok).toBe(false);
     expect(review.markdown).toContain("### Catalog review: failed");
     expect(review.markdown).toContain(
@@ -94,6 +80,5 @@ describe("reviewCommunityCatalog", () => {
     expect(review.markdown).toContain("- empty-none.json: the server lists no tools");
     expect(review.markdown).toContain("- empty-none.json: tools must list the server tools when auth is none");
     expect(review.markdown).toContain("- down.json: probe failed: The server answered HTTP 500 to initialize");
-    expect(review.markdown).not.toContain("out of sync");
   });
 });

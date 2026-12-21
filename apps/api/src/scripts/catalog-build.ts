@@ -5,9 +5,7 @@ process.env.RUNELAY_SECRET ||= "catalog-build-placeholder-secret-0123456789";
 
 const { communityJsonSchema } = await import("@runelay/shared");
 const { BUILT_IN_CATALOG } = await import("@/modules/catalog/constants/catalog.constants");
-const { COMMUNITY_GENERATED_PATH, renderCommunityCatalog, validateCommunityFiles } = await import(
-  "@/modules/catalog/utils/community-catalog"
-);
+const { validateCommunityFiles } = await import("@/modules/catalog/utils/community-catalog");
 const { readCommunityFiles, readRegularFile } = await import("@/modules/catalog/utils/community-files");
 
 const root = join(import.meta.dir, "../../../..");
@@ -17,7 +15,6 @@ for (const error of catalog.errors) console.error(error);
 if (catalog.errors.length > 0) process.exit(1);
 
 const outputs = [
-  [COMMUNITY_GENERATED_PATH, renderCommunityCatalog(catalog.records)],
   ["catalog/community.schema.json", `${JSON.stringify(communityJsonSchema(), null, 2)}\n`],
 ] as const;
 

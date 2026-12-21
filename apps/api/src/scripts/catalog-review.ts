@@ -5,8 +5,7 @@ import { parseArgs } from "node:util";
 process.env.RUNELAY_SECRET ||= "catalog-review-placeholder-secret-0123456789";
 
 const { BUILT_IN_CATALOG } = await import("@/modules/catalog/constants/catalog.constants");
-const { COMMUNITY_GENERATED_PATH } = await import("@/modules/catalog/utils/community-catalog");
-const { readCommunityFiles, readRegularFile } = await import("@/modules/catalog/utils/community-files");
+const { readCommunityFiles } = await import("@/modules/catalog/utils/community-files");
 const { reviewCommunityCatalog } = await import("@/modules/catalog/utils/community-review");
 const { probeMcpServer } = await import("@/modules/catalog/utils/mcp-probe");
 
@@ -21,7 +20,6 @@ const head = resolve(values.head);
 const review = await reviewCommunityCatalog({
   files: readCommunityFiles(join(head, "catalog/community")),
   baseFiles: readCommunityFiles(join(base, "catalog/community")),
-  generated: readRegularFile(join(head, COMMUNITY_GENERATED_PATH)),
   builtIn: BUILT_IN_CATALOG,
   probe: (url) => probeMcpServer(url),
 });
