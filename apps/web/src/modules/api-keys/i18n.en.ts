@@ -35,6 +35,7 @@ export const apiKeysMessages: MessagesShape<typeof ptBR> = {
     empty: "This key hasn't made any calls yet.",
   },
   snippets: {
+    install: "Install",
     copy: "Copy {client} config",
     allClients: "All at once",
     allClientsFile: "on your computer",
