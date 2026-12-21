@@ -1,8 +1,8 @@
 import type { GoogleService } from "@runelay/shared";
 import { env } from "@/config/env";
-import communityCatalog from "@/modules/catalog/constants/community.generated.json";
 import type { CatalogEntry, CatalogSection } from "@/modules/catalog/types/catalog.types";
 import { communitySections } from "@/modules/catalog/utils/community-catalog";
+import { embedCommunityCatalog } from "@/modules/catalog/utils/community-embed" with { type: "macro" };
 import { GOOGLE_SOURCE_URL } from "@/modules/google/constants/google.constants";
 import { GITHUB_BROKER_CLIENT_ID } from "@/modules/oauth/constants/oauth.constants";
 import { hashUrl } from "@/modules/sources/utils/url-hash";
@@ -316,7 +316,7 @@ export const BUILT_IN_CATALOG: CatalogSection[] = [
 
 export const CATALOG: CatalogSection[] = [
   ...BUILT_IN_CATALOG,
-  ...communitySections(communityCatalog, BUILT_IN_CATALOG),
+  ...communitySections(embedCommunityCatalog(), BUILT_IN_CATALOG),
 ];
 
 const CATALOG_ITEMS = CATALOG.flatMap((section) => section.items);

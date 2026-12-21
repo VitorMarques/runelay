@@ -14,8 +14,7 @@
       "scripts/**",
       "packages/*/*.json",
       "*.json",
-      "!**/routeTree.gen.ts",
-      "!**/community.generated.json"
+      "!**/routeTree.gen.ts"
     ]
   },
   "formatter": {

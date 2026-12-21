@@ -1,10 +1,5 @@
 import type { CatalogSection } from "@/modules/catalog/types/catalog.types";
-import {
-  COMMUNITY_GENERATED_PATH,
-  type CommunityFile,
-  renderCommunityCatalog,
-  validateCommunityFiles,
-} from "@/modules/catalog/utils/community-catalog";
+import { type CommunityFile, validateCommunityFiles } from "@/modules/catalog/utils/community-catalog";
 import type { ProbeResult } from "@/modules/catalog/utils/mcp-probe";
 
 export const REVIEW_MARKER = "<!-- runelay-catalog-review -->";
@@ -12,7 +7,6 @@ export const REVIEW_MARKER = "<!-- runelay-catalog-review -->";
 export interface CommunityReviewInput {
   files: readonly CommunityFile[];
   baseFiles: readonly CommunityFile[];
-  generated: string | null;
   builtIn: readonly CatalogSection[];
   probe: (url: string) => Promise<ProbeResult>;
 }
@@ -33,14 +27,11 @@ const cell = (text: string) =>
 export const reviewCommunityCatalog = async ({
   files,
   baseFiles,
-  generated,
   builtIn,
   probe,
 }: CommunityReviewInput): Promise<CommunityReview> => {
   const catalog = validateCommunityFiles(files, builtIn);
   const errors = [...catalog.errors];
-  if (generated !== renderCommunityCatalog(catalog.records))
-    errors.push(`${COMMUNITY_GENERATED_PATH} is out of sync: run \`bun run catalog:build\` and commit the result`);
   const base = new Map(baseFiles.map((file) => [file.name, file.content]));
   const changed = catalog.entries.filter(
     (entry) => base.get(`${entry.id}.json`) !== files.find((file) => file.name === `${entry.id}.json`)?.content,
@@ -77,7 +68,7 @@ export const reviewCommunityCatalog = async ({
           .concat("\n")
       : "No new or changed community entries to probe.\n",
     ...(ok
-      ? ["Schema, uniqueness and the generated catalog are in order."]
+      ? ["Schema and uniqueness are in order."]
       : ["**Problems**", "", ...errors.map((error) => `- ${cell(error)}`)]),
     "",
   ].join("\n");

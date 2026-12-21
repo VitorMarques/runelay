@@ -3,10 +3,8 @@ import { join } from "node:path";
 import { communityEntrySchema, communityJsonSchema, isPublicHttpsUrl } from "@runelay/shared";
 import { BUILT_IN_CATALOG, CATALOG } from "@/modules/catalog/constants/catalog.constants";
 import {
-  COMMUNITY_GENERATED_PATH,
   communitySections,
   normalizeCatalogUrl,
-  renderCommunityCatalog,
   validateCommunityFiles,
 } from "@/modules/catalog/utils/community-catalog";
 import { readCommunityFiles, readRegularFile } from "@/modules/catalog/utils/community-files";
@@ -169,11 +167,15 @@ describe("communitySections", () => {
 });
 
 describe("committed catalog files", () => {
-  test("community.generated.json matches catalog/community", () => {
+  test("catalog/community is valid and ships in the catalog", () => {
     const catalog = validateCommunityFiles(readCommunityFiles(join(root, "catalog/community")), BUILT_IN_CATALOG);
     expect(catalog.errors).toEqual([]);
-    expect(readRegularFile(join(root, COMMUNITY_GENERATED_PATH))).toBe(renderCommunityCatalog(catalog.records));
     expect(CATALOG.slice(0, BUILT_IN_CATALOG.length)).toEqual(BUILT_IN_CATALOG);
+    expect(
+      CATALOG.slice(BUILT_IN_CATALOG.length)
+        .flatMap((section) => section.items.map((item) => item.id))
+        .toSorted(),
+    ).toEqual(catalog.entries.map((entry) => entry.id).toSorted());
   });
 
   test("community.schema.json matches the zod schema", () => {

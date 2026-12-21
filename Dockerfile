@@ -8,6 +8,7 @@ RUN bun install --frozen-lockfile
 COPY packages/shared packages/shared
 COPY apps/api apps/api
 COPY apps/web apps/web
+COPY catalog catalog
 RUN bun run build && bun build --compile --minify apps/api/src/index.ts apps/api/src/modules/gateway/sandbox/sandbox.worker.ts --outfile /out/runelay-server
 
 FROM debian:bookworm-slim
