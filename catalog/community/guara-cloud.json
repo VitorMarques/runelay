@@ -1,0 +1,22 @@
+{
+  "$schema": "../community.schema.json",
+  "id": "guara-cloud",
+  "name": "Guara Cloud",
+  "description": {
+    "en": "The best PaaS",
+    "pt-BR": "O melhor PaaS"
+  },
+  "url": "https://mcp.guaracloud.com/mcp",
+  "auth": "api_key",
+  "tokenUrl": "https://app.guaracloud.com/api-keys",
+  "icon": "https://guaracloud.com/apple-touch-icon.png",
+  "category": "dev",
+  "homepage": "https://guaracloud.com/",
+  "repository": null,
+  "tools": [],
+  "submittedBy": {
+    "name": "Washington",
+    "github": "washingtonserip"
+  },
+  "addedAt": "2026-12-21"
+}
