@@ -12,8 +12,6 @@ export interface CommunityCatalog {
   errors: string[];
 }
 
-export const COMMUNITY_GENERATED_PATH = "apps/api/src/modules/catalog/constants/community.generated.json";
-
 export const normalizeCatalogUrl = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
 
 const takenBy = (items: readonly Pick<CatalogEntry, "id" | "url">[]) => ({
@@ -78,9 +76,6 @@ export const validateCommunityFiles = (
     errors,
   };
 };
-
-export const renderCommunityCatalog = (records: readonly Record<string, unknown>[]) =>
-  `${JSON.stringify(records, null, 2)}\n`;
 
 const toCatalogEntry = (entry: CommunityEntry): CatalogEntry => ({
   id: entry.id,

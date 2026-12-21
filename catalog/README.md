@@ -48,4 +48,4 @@ The **Catalog** workflow reads only the JSON files of the pull request and runs 
 
 ## Maintainers
 
-The API ships the entries from `apps/api/src/modules/catalog/constants/community.generated.json`, so the Docker image and the desktop app need no files at run time. Before merging, run `bun run catalog:build` on the pull request branch and push the regenerated file; the review fails while it is out of sync.
+There is no generated file to commit: merge the pull request and the entry ships. The API embeds every file of `community/` when it is built (a Bun macro, `apps/api/src/modules/catalog/utils/community-embed.ts`), so the Docker image and the desktop app need no files at run time. `bun run catalog:build` only regenerates `community.schema.json` after a change to the entry schema.

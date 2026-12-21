@@ -38,7 +38,6 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /catalog/community/
-            /apps/api/src/modules/catalog/constants/community.generated.json
       - name: Set up bun and install dependencies
         uses: ./.github/actions/setup
       - name: Validate and probe the entries with the base branch scripts
