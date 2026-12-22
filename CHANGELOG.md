@@ -4,7 +4,7 @@
 
 ### Context brief
 
-- The brief for Claude Code no longer lists your skills, since Claude Code already lists the ones `runelay pull` copies to `~/.claude/skills`. The space goes to the memory index. Other agents still get the list.
+- The brief for Claude Code no longer lists your skills, since Claude Code already lists the ones `runelay pull` copies to `~/.claude/skills`. A short line tells it how to find them when they are not on disk, and the space goes to the memory index. Other agents, and requests without `client`, still get the list.
 
 ## v1.3.4
 

@@ -12,7 +12,7 @@ export const contextSearchSchema = z.object({
 export const contextBriefScopeSchema = z.enum(["full", "index"]);
 
 export const contextBriefSchema = z.object({
-  client: contextClientSchema.default("claude"),
+  client: contextClientSchema.optional(),
   folder: z.string().trim().min(1).max(64).optional(),
   scope: contextBriefScopeSchema.default("full"),
 });
