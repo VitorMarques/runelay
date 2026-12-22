@@ -153,10 +153,13 @@ describe("context brief", () => {
         body: "",
       })),
     });
-    const both = await brief(crowded);
+    const both = await brief(crowded, "?client=codex");
     expect(both.markdown.split(BRIEF_TRUNCATED)).toHaveLength(3);
     expect(both.markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);
     expect(both.skillCount).toBe(80);
+    const claude = await brief(crowded, "?client=claude");
+    expect(claude.markdown).not.toContain("## Habilidades");
+    expect(claude.skillCount).toBe(80);
   });
 
   test("collapses newlines, control chars and comment marks in names and descriptions", async () => {
@@ -171,7 +174,7 @@ describe("context brief", () => {
     await post(hostile, "/v1/skills/import", {
       skills: [{ slug: "evil-skill", name: `Skill<!<!---->--${"n".repeat(180)}`, description: injected, body: "" }],
     });
-    const { markdown } = await brief(hostile);
+    const { markdown } = await brief(hostile, "?client=codex");
     expect(markdown).not.toContain("<!--");
     expect(markdown).not.toContain("-->");
     expect(markdown.replaceAll("\n", "")).not.toMatch(/[\p{Cc}\u2028\u2029]/u);

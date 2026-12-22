@@ -218,10 +218,12 @@ export const buildBrief = (
   const head = [BRIEF_TITLE, renderPinned(pinned), hint].filter(Boolean).join("\n\n");
   const footer = folders.length ? `${BRIEF_FOOTER}\n${BRIEF_FOLDER_HINT}` : BRIEF_FOOTER;
   const budget = Math.max(0, BRIEF_MAX_CHARS - head.length - footer.length - 8);
-  const memoryBudget = Math.floor(budget * (skills.length ? BRIEF_MEMORY_SHARE : 1));
+  // Claude Code lists the skills runelay writes to ~/.claude/skills on its own; repeating them here only costs context.
+  const listSkills = skills.length > 0 && client !== "claude";
+  const memoryBudget = Math.floor(budget * (listSkills ? BRIEF_MEMORY_SHARE : 1));
   const memorySection = index.memories.length ? renderMemories(index.memories, index.folders, memoryBudget) : "";
   const skillBudget = budget - memorySection.length;
-  const skillSection = skills.length ? fitLines(BRIEF_SKILL_TITLE, skillLines(skills), skillBudget) : "";
+  const skillSection = listSkills ? fitLines(BRIEF_SKILL_TITLE, skillLines(skills), skillBudget) : "";
   const markdown = [head, memorySection, skillSection, footer].filter(Boolean).join("\n\n");
   return ok({ client, markdown, pinnedCount: pinned.length, skillCount: skills.length });
 };
