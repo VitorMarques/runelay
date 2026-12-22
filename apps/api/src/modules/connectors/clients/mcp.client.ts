@@ -86,7 +86,7 @@ export const loadConnection = async (
             try {
               return unwrapToolResult((await callUpstream({ name: tool.name, arguments: args })) as CallToolResult);
             } catch (error) {
-              if (error instanceof UnauthorizedError) return fail("NEEDS_AUTH", errorMessage(error));
+              if (error instanceof UnauthorizedError) return fail("NEEDS_AUTH");
               return fail("TOOL_FAILED", errorMessage(error));
             }
           },
