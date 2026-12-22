@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.3.5
 
 ### API
 
