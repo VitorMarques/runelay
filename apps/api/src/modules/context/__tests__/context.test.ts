@@ -1,7 +1,12 @@
 import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ContextBriefView, ContextHitView } from "@runelay/shared";
 import { db } from "@/db/connection";
-import { BRIEF_MAX_CHARS, BRIEF_TRUNCATED, PINNED_TRUNCATED } from "@/modules/context/constants/context.constants";
+import {
+  BRIEF_CLAUDE_SKILL_HINT,
+  BRIEF_MAX_CHARS,
+  BRIEF_TRUNCATED,
+  PINNED_TRUNCATED,
+} from "@/modules/context/constants/context.constants";
 import { buildBrief, pinnedInstructions, searchContext } from "@/modules/context/services/context.service";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 
@@ -153,10 +158,29 @@ describe("context brief", () => {
         body: "",
       })),
     });
-    const both = await brief(crowded);
+    const both = await brief(crowded, "?client=codex");
     expect(both.markdown.split(BRIEF_TRUNCATED)).toHaveLength(3);
     expect(both.markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);
+    expect(both.markdown).not.toContain(BRIEF_CLAUDE_SKILL_HINT);
     expect(both.skillCount).toBe(80);
+    const claude = await brief(crowded, "?client=claude");
+    expect(claude.markdown).not.toContain("## Habilidades");
+    expect(claude.markdown).toContain(BRIEF_CLAUDE_SKILL_HINT);
+    expect(claude.markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);
+    expect(claude.skillCount).toBe(80);
+    const listedMemories = (markdown: string) => markdown.split("(`bulk-").length - 1;
+    expect(listedMemories(claude.markdown)).toBeGreaterThan(listedMemories(both.markdown));
+  });
+
+  test("keeps the skill list when the request names no client", async () => {
+    const data = await brief(owner);
+    expect(data.client).toBe("claude");
+    expect(data.markdown).toContain("- Zorbix (`zorbix-skill`): Handles zorbix.");
+    expect(data.markdown).not.toContain(BRIEF_CLAUDE_SKILL_HINT);
+  });
+
+  test("omits the skill pointer for Claude Code when there are no skills", async () => {
+    expect((await brief(stranger, "?client=claude")).markdown).not.toContain(BRIEF_CLAUDE_SKILL_HINT);
   });
 
   test("collapses newlines, control chars and comment marks in names and descriptions", async () => {
@@ -171,7 +195,7 @@ describe("context brief", () => {
     await post(hostile, "/v1/skills/import", {
       skills: [{ slug: "evil-skill", name: `Skill<!<!---->--${"n".repeat(180)}`, description: injected, body: "" }],
     });
-    const { markdown } = await brief(hostile);
+    const { markdown } = await brief(hostile, "?client=codex");
     expect(markdown).not.toContain("<!--");
     expect(markdown).not.toContain("-->");
     expect(markdown.replaceAll("\n", "")).not.toMatch(/[\p{Cc}\u2028\u2029]/u);

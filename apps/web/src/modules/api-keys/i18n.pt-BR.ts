@@ -32,6 +32,7 @@ export const apiKeysMessages = {
     empty: "Essa chave ainda não fez nenhuma chamada.",
   },
   snippets: {
+    install: "Instalar",
     copy: "Copiar config do {client}",
     allClients: "Todos de uma vez",
     allClientsFile: "no seu computador",

@@ -6,6 +6,20 @@
 
 - A connector whose sign-in expires turns yellow ("Needs sign-in") on the first call that fails for lack of auth. Before, it stayed green until someone opened it and clicked Save and test, and agents got a generic `TOOL_FAILED`; now they get `NEEDS_AUTH`.
 
+### Context brief
+
+- The brief for Claude Code no longer lists your skills, since Claude Code already lists the ones `runelay pull` copies to `~/.claude/skills`. A short line tells it how to find them when they are not on disk, and the space goes to the memory index. Other agents, and requests without `client`, still get the list.
+
+## v1.3.4
+
+### API keys
+
+- The "Key created" dialog lists each agent with its logo and an Install button that opens that agent's command or config, instead of showing every snippet at once.
+
+### Catalog
+
+- Guara Cloud and Pilot Status join the community catalog.
+
 ## v1.3.3
 
 ### Community catalog
