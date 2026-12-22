@@ -8,6 +8,7 @@ import {
   type Result,
 } from "@runelay/shared";
 import {
+  BRIEF_CLAUDE_SKILL_HINT,
   BRIEF_COMMENT_MARK,
   BRIEF_DESCRIPTION_MAX_CHARS,
   BRIEF_FIELD_CONTROL,
@@ -198,9 +199,10 @@ export const pinnedInstructions = (
 
 export const buildBrief = (
   organizationId: string,
-  { client, folder, scope }: ContextBriefInput,
+  { client: requestedClient, folder, scope }: ContextBriefInput,
   viewerId: string | null = null,
 ): Result<ContextBriefView> => {
+  const client = requestedClient ?? "claude";
   const target = folder ? resolveMemoryFolder(organizationId, folder) : null;
   if (target?.error) return target;
   const sources = loadBriefSources(organizationId, viewerId);
@@ -216,12 +218,16 @@ export const buildBrief = (
   }
   const hint = folderHint(folders, BRIEF_FOLDER_LIST_BUDGET);
   const head = [BRIEF_TITLE, renderPinned(pinned), hint].filter(Boolean).join("\n\n");
-  const footer = folders.length ? `${BRIEF_FOOTER}\n${BRIEF_FOLDER_HINT}` : BRIEF_FOOTER;
+  const pointToSkills = skills.length > 0 && requestedClient === "claude";
+  const listSkills = skills.length > 0 && !pointToSkills;
+  const footer = [BRIEF_FOOTER, folders.length ? BRIEF_FOLDER_HINT : "", pointToSkills ? BRIEF_CLAUDE_SKILL_HINT : ""]
+    .filter(Boolean)
+    .join("\n");
   const budget = Math.max(0, BRIEF_MAX_CHARS - head.length - footer.length - 8);
-  const memoryBudget = Math.floor(budget * (skills.length ? BRIEF_MEMORY_SHARE : 1));
+  const memoryBudget = Math.floor(budget * (listSkills ? BRIEF_MEMORY_SHARE : 1));
   const memorySection = index.memories.length ? renderMemories(index.memories, index.folders, memoryBudget) : "";
   const skillBudget = budget - memorySection.length;
-  const skillSection = skills.length ? fitLines(BRIEF_SKILL_TITLE, skillLines(skills), skillBudget) : "";
+  const skillSection = listSkills ? fitLines(BRIEF_SKILL_TITLE, skillLines(skills), skillBudget) : "";
   const markdown = [head, memorySection, skillSection, footer].filter(Boolean).join("\n\n");
   return ok({ client, markdown, pinnedCount: pinned.length, skillCount: skills.length });
 };

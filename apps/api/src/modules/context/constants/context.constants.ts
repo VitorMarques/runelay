@@ -43,6 +43,9 @@ export const BRIEF_UNFILED_TITLE = "Sem pasta";
 export const BRIEF_FOLDER_HINT =
   '- Para carregar só um assunto, passe `folder` (nome da pasta) no `runelay.search_context`; com `query: "*"` ele lista a pasta inteira.';
 
+export const BRIEF_CLAUDE_SKILL_HINT =
+  '- As habilidades ficam em `~/.claude/skills` depois do `runelay pull`. Se não aparecerem na sua lista, busque com `runelay.search_context` e `kind: "skill"`.';
+
 export const FOLDER_INSTRUCTIONS =
   'Memory folders (pass `folder` to runelay.search_context inside execute to load one; query "*" lists the whole folder)';
 
