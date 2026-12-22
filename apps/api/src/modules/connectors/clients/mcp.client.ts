@@ -83,11 +83,12 @@ export const loadConnection = async (
           inputSchema: tool.inputSchema,
           readOnly: tool.annotations?.readOnlyHint === true,
           call: async (args) => {
-            const called = await attempt(
-              () => callUpstream({ name: tool.name, arguments: args }) as Promise<CallToolResult>,
-              "TOOL_FAILED",
-            );
-            return called.error ? called : unwrapToolResult(called.data);
+            try {
+              return unwrapToolResult((await callUpstream({ name: tool.name, arguments: args })) as CallToolResult);
+            } catch (error) {
+              if (error instanceof UnauthorizedError) return fail("NEEDS_AUTH");
+              return fail("TOOL_FAILED", errorMessage(error));
+            }
           },
         });
       }

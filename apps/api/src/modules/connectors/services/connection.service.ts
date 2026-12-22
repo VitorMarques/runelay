@@ -23,6 +23,25 @@ const open = (source: Source): Promise<Result<Connection>> => {
   return connectMcpRemote(source, source.config);
 };
 
+// A token can expire after connecting; without this the dashboard keeps showing "ok" until someone reconnects by hand.
+const watchAuth = (key: SourceKey, connection: Connection): Connection => {
+  const watched: Connection = {
+    ...connection,
+    tools: connection.tools.map((tool) => ({
+      ...tool,
+      call: async (args, context) => {
+        const result = await tool.call(args, context);
+        if (result.error?.code === "NEEDS_AUTH" && live.get(liveKey(key)) === watched) {
+          updateStatus(key, { status: "needs_auth", error: result.error.message });
+          await disconnectSource(key);
+        }
+        return result;
+      },
+    })),
+  };
+  return watched;
+};
+
 export const disconnectSource = async (key: SourceKey): Promise<void> => {
   const connection = live.get(liveKey(key));
   live.delete(liveKey(key));
@@ -42,9 +61,10 @@ export const connectSource = async (key: SourceKey): Promise<Result<Connection>>
     });
     return connection;
   }
-  live.set(liveKey(key), connection.data);
-  updateStatus(key, { status: "ok", error: null, toolCount: connection.data.tools.length });
-  return connection;
+  const watched = watchAuth(key, connection.data);
+  live.set(liveKey(key), watched);
+  updateStatus(key, { status: "ok", error: null, toolCount: watched.tools.length });
+  return ok(watched);
 };
 
 export const listLiveTools = async (

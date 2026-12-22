@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { ok } from "@runelay/shared";
+import { fail, ok } from "@runelay/shared";
 import * as openapiClient from "@/modules/connectors/clients/openapi.client";
 import {
   connectSource,
@@ -7,7 +7,7 @@ import {
   findTool,
   listLiveTools,
 } from "@/modules/connectors/services/connection.service";
-import { updateEnabled, upsertSource } from "@/modules/sources/repositories/source.repository";
+import { findSource, updateEnabled, upsertSource } from "@/modules/sources/repositories/source.repository";
 import { signUp, type TestAccount } from "../../../../../test/helpers";
 import { closedUrl, type FakeMcpServer, INLINE_SPEC, startFakeMcp, withEnv } from "../../../../../test/sources-helpers";
 
@@ -90,6 +90,26 @@ test("ignores errors while closing a connection", async () => {
   try {
     expect((await connectSource(key("api"))).error).toBeNull();
     await disconnectSource(key("api"));
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("marks the source as needing auth when a live call is rejected for auth", async () => {
+  const spy = spyOn(openapiClient, "connectOpenApi").mockImplementation(async () =>
+    ok({
+      tools: [{ name: "ping", source: "api", description: "", inputSchema: {}, call: async () => fail("NEEDS_AUTH") }],
+      close: async () => {},
+    }),
+  );
+  try {
+    await connectSource(key("api"));
+    expect(findSource(key("api")).data?.status).toBe("ok");
+    const tool = await findTool(account.organizationId, "api.ping");
+    expect((await tool.data?.call({}))?.error?.code).toBe("NEEDS_AUTH");
+    expect(findSource(key("api")).data?.status).toBe("needs_auth");
+    const tools = await listLiveTools(account.organizationId);
+    expect(tools.data?.some((candidate) => candidate.source === "api")).toBe(false);
   } finally {
     spy.mockRestore();
   }
