@@ -204,5 +204,10 @@ export const createAutoUpdate = ({
     check,
     install,
     readyVersion: () => ready?.version ?? null,
+    status: () => {
+      if (ready) return { state: "ready", version: ready.version };
+      if (pending) return { state: "downloading", version: pending };
+      return { state: "idle", version: null };
+    },
   };
 };

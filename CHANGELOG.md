@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Desktop
+
+- The update button in the panel now updates the app itself: it downloads the new version, shows when it is downloading, and turns into "Restart to update". Before, it sent you to the website to download the installer, even when the app had already downloaded the update.
+- With the panel open in a browser, the button opens the runelay app instead of the download page.
+
 ## v1.3.6
 
 ### Skills
