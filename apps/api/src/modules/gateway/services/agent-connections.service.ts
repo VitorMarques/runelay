@@ -29,8 +29,8 @@ const agentActor = ({ viewerId }: GatewayCaller): SourceActor => ({ authMethod: 
 
 export const authorizeUrlOf = (name: string) => `${env.PUBLIC_URL}${OAUTH_DONE_PATH}/${encodeURIComponent(name)}`;
 
-export const searchCatalog = (organizationId: string, query?: string): Result<CatalogMatchView[]> => {
-  const listed = listCatalog(organizationId, query);
+export const searchCatalog = async (organizationId: string, query?: string): Promise<Result<CatalogMatchView[]>> => {
+  const listed = await listCatalog(organizationId, query);
   if (listed.error) return listed;
   const matches = listed.data.sections.flatMap((section) =>
     section.items.map(({ id, name, description, auth, url, installed, sourceName }) => ({

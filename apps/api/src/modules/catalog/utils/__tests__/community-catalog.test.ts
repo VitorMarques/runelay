@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { communityEntrySchema, communityJsonSchema, isPublicHttpsUrl } from "@runelay/shared";
-import { BUILT_IN_CATALOG, CATALOG } from "@/modules/catalog/constants/catalog.constants";
+import { BUILT_IN_CATALOG } from "@/modules/catalog/constants/catalog.constants";
+import { catalogSections } from "@/modules/catalog/utils/catalog-index";
 import {
   communitySections,
   normalizeCatalogUrl,
@@ -163,6 +164,12 @@ describe("communitySections", () => {
       ).flatMap((section) => section.items.map((item) => item.id)),
     ).toEqual(["acme-crm"]);
     expect(communitySections([], builtInCatalog)).toEqual([]);
+    expect(communitySections([null, "text", 1], builtInCatalog)).toEqual([]);
+  });
+
+  test("keeps an entry that carries a field this version does not know", () => {
+    const [section] = communitySections([communityEntry({ rating: 5 })], builtInCatalog);
+    expect(section?.items.map((item) => item.id)).toEqual(["acme-crm"]);
   });
 });
 
@@ -170,9 +177,10 @@ describe("committed catalog files", () => {
   test("catalog/community is valid and ships in the catalog", () => {
     const catalog = validateCommunityFiles(readCommunityFiles(join(root, "catalog/community")), BUILT_IN_CATALOG);
     expect(catalog.errors).toEqual([]);
-    expect(CATALOG.slice(0, BUILT_IN_CATALOG.length)).toEqual(BUILT_IN_CATALOG);
+    expect(catalogSections().slice(0, BUILT_IN_CATALOG.length)).toEqual(BUILT_IN_CATALOG);
     expect(
-      CATALOG.slice(BUILT_IN_CATALOG.length)
+      catalogSections()
+        .slice(BUILT_IN_CATALOG.length)
         .flatMap((section) => section.items.map((item) => item.id))
         .toSorted(),
     ).toEqual(catalog.entries.map((entry) => entry.id).toSorted());

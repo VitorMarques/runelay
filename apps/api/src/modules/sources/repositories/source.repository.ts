@@ -10,7 +10,8 @@ import {
   type SourceView,
 } from "@runelay/shared";
 import { db } from "@/db/connection";
-import { CATALOG_BY_URL_HASH, googleSourceUrl } from "@/modules/catalog/constants/catalog.constants";
+import { googleSourceUrl } from "@/modules/catalog/constants/catalog.constants";
+import { catalogByUrlHash } from "@/modules/catalog/utils/catalog-index";
 import { grantedServices } from "@/modules/google/utils/google-scopes";
 import type {
   InstalledSourceRow,
@@ -128,7 +129,7 @@ export const listSourceViews = (
         .query<SourceViewRow, (string | null)[]>(
           `${VIEW_SELECT} WHERE s.organization_id = ? AND ${visibleTo("s")} AND (? IS NULL OR s.status = ?) ORDER BY s.name`,
         )
-        .all(viewerId, viewerId, CATALOG_BY_URL_HASH, organizationId, viewerId, status ?? null, status ?? null),
+        .all(viewerId, viewerId, catalogByUrlHash(), organizationId, viewerId, status ?? null, status ?? null),
     "STORAGE_FAILED",
   );
   if (rows.error) return rows;
@@ -171,7 +172,7 @@ export const findSourceView = (
         .query<SourceViewRow, (string | null)[]>(
           `${VIEW_SELECT} WHERE s.organization_id = ? AND s.name = ? AND ${visibleTo("s")}`,
         )
-        .get(viewerId, viewerId, CATALOG_BY_URL_HASH, organizationId, name, viewerId),
+        .get(viewerId, viewerId, catalogByUrlHash(), organizationId, name, viewerId),
     "STORAGE_FAILED",
   );
   if (row.error) return row;

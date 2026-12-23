@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Connectors
+
+- Community connectors approved on runelay.com show up in the catalog without a new version. The server reads the list from runelay cloud at most every 10 minutes, keeps the last one for offline use, and sends no identifier. `RUNELAY_COMMUNITY_CATALOG=0` turns it off.
+- Connectors are submitted at [runelay.com/integrations/submit](https://runelay.com/integrations/submit/), without a pull request.
+
 ### Desktop
 
 - The update button in the panel now updates the app itself: it downloads the new version, shows when it is downloading, and turns into "Restart to update". Before, it sent you to the website to download the installer, even when the app had already downloaded the update.

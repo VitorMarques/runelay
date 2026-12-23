@@ -1,11 +1,8 @@
 import type { GoogleService } from "@runelay/shared";
 import { env } from "@/config/env";
 import type { CatalogEntry, CatalogSection } from "@/modules/catalog/types/catalog.types";
-import { communitySections } from "@/modules/catalog/utils/community-catalog";
-import { embedCommunityCatalog } from "@/modules/catalog/utils/community-embed" with { type: "macro" };
 import { GOOGLE_SOURCE_URL } from "@/modules/google/constants/google.constants";
 import { GITHUB_BROKER_CLIENT_ID } from "@/modules/oauth/constants/oauth.constants";
-import { hashUrl } from "@/modules/sources/utils/url-hash";
 
 const GITHUB_CLIENT_ID = env.RUNELAY_GITHUB_CLIENT_ID || GITHUB_BROKER_CLIENT_ID;
 
@@ -314,15 +311,10 @@ export const BUILT_IN_CATALOG: CatalogSection[] = [
   },
 ];
 
-export const CATALOG: CatalogSection[] = [
-  ...BUILT_IN_CATALOG,
-  ...communitySections(embedCommunityCatalog(), BUILT_IN_CATALOG),
-];
-
-const CATALOG_ITEMS = CATALOG.flatMap((section) => section.items);
-
 const GOOGLE_CATALOG_URLS: Partial<Record<GoogleService, string>> = Object.fromEntries(
-  CATALOG_ITEMS.flatMap((item) => (item.googleService ? [[item.googleService, item.url]] : [])),
+  BUILT_IN_CATALOG.flatMap((section) => section.items).flatMap((item) =>
+    item.googleService ? [[item.googleService, item.url]] : [],
+  ),
 );
 
 export const googleSourceUrl = (services: GoogleService[]) => {
@@ -330,17 +322,8 @@ export const googleSourceUrl = (services: GoogleService[]) => {
   return (only && rest.length === 0 && GOOGLE_CATALOG_URLS[only]) || GOOGLE_SOURCE_URL;
 };
 
-const MULTI_SERVICE_GOOGLE: Pick<CatalogEntry, "url" | "icon" | "auth" | "tokenUrl"> = {
+export const MULTI_SERVICE_GOOGLE: Pick<CatalogEntry, "url" | "icon" | "auth" | "tokenUrl"> = {
   url: GOOGLE_SOURCE_URL,
   icon: "google",
   auth: "oauth",
 };
-
-export const CATALOG_BY_URL_HASH = JSON.stringify(
-  Object.fromEntries(
-    [MULTI_SERVICE_GOOGLE, ...CATALOG_ITEMS].map((item) => [
-      hashUrl(item.url),
-      { icon: item.icon, auth: item.auth, tokenUrl: item.tokenUrl ?? null },
-    ]),
-  ),
-);

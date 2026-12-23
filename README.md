@@ -134,7 +134,7 @@ Each self-hosted runelay sends one anonymous ping to `https://runelay.cloud/v1/t
 { "instanceId": "random UUID made once on this server", "version": "1.2.3", "platform": "docker", "os": "linux", "arch": "x64" }
 ```
 
-`platform` is `docker`, `desktop` or `bun`. runelay cloud derives an approximate country and city from the request. Nothing else is sent: no emails, names, hostnames, URLs, or counts of users, memories or connections. runelay cloud itself never sends it.
+`platform` is `docker`, `desktop` or `bun`. runelay cloud derives an approximate country and city from the request. Nothing else is sent in the ping: no emails, names, hostnames, URLs, or counts of users, memories or connections. runelay cloud itself never sends it.
 
 Turn it off in any of three ways:
 
@@ -143,6 +143,8 @@ Turn it off in any of three ways:
 - `DO_NOT_TRACK=1`
 
 `RUNELAY_TELEMETRY_URL` points the ping somewhere else.
+
+Separately, the server reads the list of community connectors from `https://runelay.cloud/v1/catalog/community` when it starts and when someone opens the catalog, at most every 10 minutes. It is a plain `GET` with no identifier. The last list is kept for offline use. `RUNELAY_COMMUNITY_CATALOG=0` turns it off and leaves the connectors that shipped with the version.
 
 ## 📖 Docs
 

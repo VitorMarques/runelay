@@ -87,6 +87,11 @@ const toCatalogEntry = (entry: CommunityEntry): CatalogEntry => ({
   ...(entry.tokenUrl ? { tokenUrl: entry.tokenUrl } : {}),
 });
 
+const pickKnown = (candidate: unknown) =>
+  candidate && typeof candidate === "object"
+    ? Object.fromEntries(Object.entries(candidate).filter(([key]) => key in communityEntrySchema.shape))
+    : candidate;
+
 export const communitySections = (
   generated: readonly unknown[],
   builtIn: readonly CatalogSection[],
@@ -94,7 +99,7 @@ export const communitySections = (
   const taken = takenBy(builtIn.flatMap((section) => section.items));
   const items: CatalogEntry[] = [];
   for (const candidate of generated) {
-    const result = communityEntrySchema.safeParse(candidate);
+    const result = communityEntrySchema.safeParse(pickKnown(candidate));
     if (!result.success) continue;
     const url = normalizeCatalogUrl(result.data.url);
     if (taken.ids.has(result.data.id) || taken.urls.has(url)) continue;
