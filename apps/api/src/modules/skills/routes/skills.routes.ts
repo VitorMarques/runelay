@@ -4,6 +4,7 @@ import {
   githubSkillSourceSchema,
   importSkillsSchema,
   installGithubSkillSchema,
+  installGithubSkillsSchema,
   listSkillsSchema,
   updateSkillSchema,
   uploadSkillSchema,
@@ -13,7 +14,11 @@ import { z } from "zod";
 import { requireOrganization } from "@/modules/auth/middlewares/authenticate";
 import { requirePermission } from "@/modules/organizations/middlewares/require-permission";
 import { githubRateLimit } from "@/modules/skills/middlewares/github-rate-limit";
-import { discoverGithubSkills, installGithubSkill } from "@/modules/skills/services/github-skill.service";
+import {
+  discoverGithubSkills,
+  installGithubSkill,
+  installGithubSkills,
+} from "@/modules/skills/services/github-skill.service";
 import {
   createSkill,
   deleteSkill,
@@ -69,6 +74,18 @@ export const skillsRoutes = new Hono<AppEnv>()
     async (c) => {
       const { source, skill } = c.req.valid("json");
       return respond(c, await installGithubSkill(c.var.organizationId, source, skill), 201);
+    },
+  )
+  .post(
+    "/github/install-many",
+    requirePermission("skills.write"),
+    githubRateLimit,
+    validate("json", installGithubSkillsSchema),
+    async (c) => {
+      const input = c.req.valid("json");
+      const allowed = await allowVisibility(input.visibility, c.var.viewerId);
+      if (allowed.error) return respond(c, allowed);
+      return respond(c, await installGithubSkills(c.var.organizationId, input, c.var.viewerId));
     },
   )
   .get("/:slug", (c) => respond(c, findSkill(c.var.organizationId, c.req.param("slug"), c.var.viewerId)))
