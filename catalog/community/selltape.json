@@ -1,0 +1,28 @@
+{
+  "$schema": "../community.schema.json",
+  "id": "selltape",
+  "name": "SellTape",
+  "description": {
+    "en": "Token selling analytics and real float for Ethereum and Robinhood Chain.",
+    "pt-BR": "Análise de vendas de tokens e liquidez real na Ethereum e Robinhood Chain."
+  },
+  "url": "https://mcp.selltape.io/mcp",
+  "auth": "none",
+  "tokenUrl": null,
+  "icon": null,
+  "category": "data",
+  "homepage": "https://selltape.io",
+  "repository": null,
+  "tools": [
+    "list_chains",
+    "request_analysis",
+    "check_analysis",
+    "scan_token",
+    "who_is_selling",
+    "sell_side_report"
+  ],
+  "submittedBy": {
+    "name": "SellTape"
+  },
+  "addedAt": "2026-12-23"
+}
