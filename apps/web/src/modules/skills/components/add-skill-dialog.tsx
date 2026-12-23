@@ -1,6 +1,5 @@
 import {
   Add01Icon,
-  ArrowDown01Icon,
   Cancel01Icon,
   File01Icon,
   Link01Icon,
@@ -8,11 +7,18 @@ import {
   Upload04Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { SKILL_DOCUMENT_LIMIT, skillDocumentFilenameSchema, type Visibility } from "@runelay/shared";
+import {
+  appError,
+  GITHUB_INSTALL_BATCH,
+  SKILL_DOCUMENT_LIMIT,
+  type SkillInstallFailure,
+  skillDocumentFilenameSchema,
+  type Visibility,
+} from "@runelay/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { m, useReducedMotion } from "motion/react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { IconAction } from "@/components/ui/action/icon-action";
 import { SegmentedControl } from "@/components/ui/display/segmented-control";
@@ -20,24 +26,34 @@ import { UI_REDUCED_MOTION, UI_SPRING } from "@/components/ui/display/spring";
 import { Field } from "@/components/ui/form/field";
 import { Input } from "@/components/ui/form/input";
 import { Dialog } from "@/components/ui/overlay/dialog";
-import { DropdownMenu } from "@/components/ui/overlay/dropdown-menu";
-import { DropdownMenuItem } from "@/components/ui/overlay/dropdown-menu-item";
+import { ApiError } from "@/lib/api-client";
 import { translateError, useT } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
   discoverGithubSkills,
-  installGithubSkill,
+  installGithubSkills,
   skillQuery,
   updateSkill,
   uploadSkill,
 } from "@/modules/skills/api/skills.api";
+import { SkillCandidateList } from "@/modules/skills/components/skill-candidate-list";
 import { VisibilityControl } from "@/modules/teams/components/visibility-control";
 
-type SkillInstall = { file: File } | { repository: string; path: string };
+interface RepositoryInstall {
+  repository: string;
+  paths: string[];
+}
+
+const NONE_SELECTED: ReadonlySet<string> = new Set();
+const PANEL_MOTION = {
+  initial: { opacity: 0, y: 8 },
+  animate: { opacity: 1, y: 0 },
+};
 
 export function AddSkillDialog() {
   const t = useT();
+  const formId = useId();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -45,44 +61,109 @@ export function AddSkillDialog() {
   const [dragging, setDragging] = useState(false);
   const reducedMotion = useReducedMotion();
   const [source, setSource] = useState("");
-  const [selection, setSelection] = useState("");
-  const [picking, setPicking] = useState(false);
+  const [selected, setSelected] = useState(NONE_SELECTED);
+  const [done, setDone] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState(false);
   const [visibility, setVisibility] = useState<Visibility>("shared");
 
   const discover = useMutation({
     mutationFn: discoverGithubSkills,
-    onSuccess: (skills) => setSelection(skills.length === 1 ? (skills[0]?.path ?? "") : ""),
+    onSuccess: (skills) => setSelected(new Set(skills.map(({ path }) => path))),
   });
 
-  const install = useMutation({
-    mutationFn: async (input: SkillInstall) => {
-      const skill =
-        "repository" in input
-          ? await installGithubSkill(input.repository, input.path)
-          : await uploadSkill(
-              input.file.name,
-              new TextDecoder("utf-8", { fatal: true }).decode(await input.file.arrayBuffer()),
-            );
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["skills", "list"] });
+
+  const finish = () => {
+    setOpen(false);
+    setMode("file");
+    setSource("");
+    setSelected(NONE_SELECTED);
+    setFile(null);
+    setVisibility("shared");
+    discover.reset();
+    installMany.reset();
+  };
+
+  const upload = useMutation({
+    mutationFn: async (input: File) => {
+      const content = new TextDecoder("utf-8", { fatal: true }).decode(await input.arrayBuffer());
+      const skill = await uploadSkill(input.name, content);
       return visibility === "private" ? updateSkill(skill.slug, { visibility }) : skill;
     },
     onSuccess: (skill) => {
       queryClient.setQueryData(skillQuery(skill.slug).queryKey, skill);
-      queryClient.invalidateQueries({ queryKey: ["skills", "list"] });
+      refresh();
       toast(t("skills.add.installed", { name: skill.name }));
-      setOpen(false);
-      setMode("file");
-      setSource("");
-      setSelection("");
-      setFile(null);
-      setVisibility("shared");
-      discover.reset();
+      finish();
       navigate({ to: "/skills/$slug", params: { slug: skill.slug } });
     },
   });
 
-  const busy = discover.isPending || install.isPending;
+  const installMany = useMutation({
+    mutationFn: async ({ repository, paths }: RepositoryInstall) => {
+      const installed: string[] = [];
+      const failed: SkillInstallFailure[] = [];
+      setDone(0);
+      for (let start = 0; start < paths.length; start += GITHUB_INSTALL_BATCH) {
+        try {
+          const outcome = await installGithubSkills({
+            source: repository,
+            skills: paths.slice(start, start + GITHUB_INSTALL_BATCH),
+            visibility,
+          });
+          installed.push(...outcome.installed);
+          failed.push(...outcome.failed);
+        } catch (error) {
+          if (start === 0) throw error;
+          const { code, message } = error instanceof ApiError ? error : appError("INTERNAL");
+          failed.push(...paths.slice(start).map((path) => ({ path, code, message })));
+          break;
+        }
+        setDone(Math.min(start + GITHUB_INSTALL_BATCH, paths.length));
+      }
+      return { installed, failed };
+    },
+    onSuccess: ({ installed, failed }) => {
+      if (installed.length) {
+        refresh();
+        toast(t.plural("skills.add.installedMany", installed.length));
+      }
+      const retryable = failed.filter(({ code }) => code !== "ALREADY_EXISTS");
+      if (retryable.length || !installed.length) {
+        setSelected(new Set(retryable.map(({ path }) => path)));
+        return;
+      }
+      if (failed.length) toast(t.plural("skills.add.skipped", failed.length), "info");
+      finish();
+      const [slug] = installed;
+      if (slug && installed.length === 1) navigate({ to: "/skills/$slug", params: { slug } });
+    },
+  });
+
+  const installing = upload.isPending || installMany.isPending;
+  const busy = discover.isPending || installing;
+  const candidates = discover.data ?? [];
+  const paths = candidates.map(({ path }) => path).filter((path) => selected.has(path));
+  const failed = installMany.data?.failed ?? [];
+  const existing = new Set(failed.filter(({ code }) => code === "ALREADY_EXISTS").map(({ path }) => path));
+  const failures = new Map(
+    failed
+      .filter(({ path }) => !existing.has(path))
+      .map(({ path, code, message }) => [path, translateError(new ApiError(appError(code, message)))]),
+  );
+  const ready = mode === "file" ? file !== null : candidates.length > 0;
+  const count = mode === "file" ? 1 : paths.length;
+  const installError = mode === "file" ? upload.error : installMany.error;
+  const resetInstall = () => {
+    upload.reset();
+    installMany.reset();
+  };
+  const search = () => {
+    setSelected(NONE_SELECTED);
+    resetInstall();
+    discover.mutate(source.trim());
+  };
   const chooseFile = (next: File) => {
     if (busy) return;
     const invalid =
@@ -90,17 +171,18 @@ export function AddSkillDialog() {
     setFileError(invalid);
     if (invalid) return;
     setFile(next);
-    install.reset();
+    resetInstall();
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     if (mode === "file") {
-      if (file) install.mutate({ file });
-    } else if (source.trim()) {
-      if (selection) install.mutate({ repository: source.trim(), path: selection });
-      else if (!discover.data) discover.mutate(source.trim());
+      if (file) upload.mutate(file);
+    } else if (paths.length) {
+      installMany.mutate({ repository: source.trim(), paths });
+    } else if (source.trim() && !discover.data) {
+      search();
     }
   };
 
@@ -112,7 +194,31 @@ export function AddSkillDialog() {
       description={t("skills.add.description")}
       icon={MagicWand01Icon}
       contentClassName="sm:max-w-[30rem] sm:p-6"
-      bodyClassName="sm:-mx-6 sm:px-6 sm:-mb-6 sm:pb-6"
+      bodyClassName={cn("sm:-mx-6 sm:px-6", !ready && "sm:-mb-6 sm:pb-6")}
+      footer={
+        ready && (
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <span className="text-[13px] font-medium">{t("teams.visibility.label")}</span>
+              <VisibilityControl value={visibility} onChange={setVisibility} />
+            </div>
+            <Button
+              type="submit"
+              form={formId}
+              loading={installing}
+              disabled={!count || discover.isPending}
+              className="w-full sm:ml-auto sm:w-auto"
+              loadingText={
+                mode === "link" && count > GITHUB_INSTALL_BATCH
+                  ? t("skills.add.progress", { done, total: count })
+                  : t("skills.add.installing")
+              }
+            >
+              {count ? t.plural("skills.add.submit", count) : t("skills.add.action")}
+            </Button>
+          </div>
+        )
+      }
       overlayClassName="bg-background/65 backdrop-blur-[3px]"
       trigger={
         <Button size="sm">
@@ -121,7 +227,7 @@ export function AddSkillDialog() {
         </Button>
       }
     >
-      <form onSubmit={submit} className="flex flex-col gap-4">
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
         <SegmentedControl
           fullWidth
           label={t("skills.add.method")}
@@ -130,7 +236,7 @@ export function AddSkillDialog() {
             if (busy || next === mode) return;
             setMode(next);
             setFileError(false);
-            install.reset();
+            resetInstall();
           }}
           options={[
             { value: "file", label: t("skills.add.fileTab"), icon: File01Icon },
@@ -155,7 +261,7 @@ export function AddSkillDialog() {
                 onClick={() => {
                   setFile(null);
                   setFileError(false);
-                  install.reset();
+                  resetInstall();
                 }}
               />
             </div>
@@ -218,23 +324,20 @@ export function AddSkillDialog() {
                   disabled={busy}
                   onChange={(event) => {
                     setSource(event.target.value);
-                    setSelection("");
+                    setSelected(NONE_SELECTED);
                     discover.reset();
-                    install.reset();
+                    resetInstall();
                   }}
                 />
               </Field>
               <Button
                 type="button"
                 size="lg"
+                variant={candidates.length ? "glass" : "default"}
                 className="px-3 sm:px-4"
-                disabled={!source.trim() || install.isPending}
+                disabled={!source.trim() || installing}
                 loading={discover.isPending}
-                onClick={() => {
-                  setSelection("");
-                  install.reset();
-                  discover.mutate(source.trim());
-                }}
+                onClick={search}
               >
                 {t("skills.add.discover")}
               </Button>
@@ -244,50 +347,17 @@ export function AddSkillDialog() {
                 {translateError(discover.error)}
               </p>
             )}
-            {discover.data?.length ? (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[13px] font-medium">{t("skills.add.choose")}</span>
-                <DropdownMenu
-                  open={picking}
-                  onOpenChange={setPicking}
-                  align="start"
-                  className="max-h-64 w-(--radix-dropdown-menu-trigger-width) overflow-y-auto"
-                  trigger={
-                    <button
-                      type="button"
-                      disabled={install.isPending}
-                      className="flex h-10 w-full items-center gap-2 rounded-lg bg-muted/60 px-3 text-start text-sm outline-none transition-colors duration-200 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/40"
-                    >
-                      <span className={cn("min-w-0 flex-1 truncate", !selection && "text-muted-foreground")}>
-                        {discover.data.find(({ path }) => path === selection)?.name ?? t("skills.add.pick")}
-                      </span>
-                      <HugeiconsIcon
-                        icon={ArrowDown01Icon}
-                        size={16}
-                        strokeWidth={1.8}
-                        aria-hidden
-                        className={cn(
-                          "shrink-0 text-muted-foreground transition-transform duration-200",
-                          picking && "rotate-180",
-                        )}
-                      />
-                    </button>
-                  }
-                >
-                  {discover.data.map(({ name, path }) => (
-                    <DropdownMenuItem
-                      key={path}
-                      checked={path === selection}
-                      onSelect={() => {
-                        setSelection(path);
-                        install.reset();
-                      }}
-                    >
-                      {path === "." || path === name ? name : path}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenu>
-              </div>
+            {candidates.length ? (
+              <m.div {...PANEL_MOTION} transition={reducedMotion ? UI_REDUCED_MOTION : UI_SPRING}>
+                <SkillCandidateList
+                  candidates={candidates}
+                  selected={selected}
+                  existing={existing}
+                  failures={failures}
+                  disabled={installing}
+                  onChange={setSelected}
+                />
+              </m.div>
             ) : discover.data ? (
               <p role="status" className="text-[13px] text-muted-foreground">
                 {t("skills.add.empty")}
@@ -300,26 +370,10 @@ export function AddSkillDialog() {
             {t("skills.add.invalidFile")}
           </p>
         )}
-        {install.error && (
+        {installError && (
           <p role="alert" className="text-[13px] text-destructive">
-            {translateError(install.error)}
+            {translateError(installError)}
           </p>
-        )}
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium">{t("teams.visibility.label")}</span>
-          <VisibilityControl value={visibility} onChange={setVisibility} />
-        </div>
-        {(mode === "file" ? file : selection) && (
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              loading={install.isPending}
-              disabled={discover.isPending}
-              loadingText={t("skills.add.installing")}
-            >
-              {t("skills.add.install")}
-            </Button>
-          </div>
         )}
       </form>
     </Dialog>

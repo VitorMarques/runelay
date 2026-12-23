@@ -21,6 +21,8 @@ export const skillFileSchema = z.object({
 });
 
 export const SKILL_DOCUMENT_LIMIT = 200_000;
+export const GITHUB_INSTALL_BATCH = 20;
+export const GITHUB_INSTALL_LIMIT = 50;
 export const skillDocumentFilenameSchema = z
   .string()
   .trim()
@@ -86,6 +88,13 @@ export const skillWriteSchema = z.object({
 
 export const githubSkillSourceSchema = z.object({ source: z.string().trim().min(1).max(500) });
 
+const githubSkillSelectorSchema = z.string().trim().min(1).max(300);
+
 export const installGithubSkillSchema = githubSkillSourceSchema.extend({
-  skill: z.string().trim().min(1).max(300).optional(),
+  skill: githubSkillSelectorSchema.optional(),
+});
+
+export const installGithubSkillsSchema = githubSkillSourceSchema.extend({
+  skills: z.array(githubSkillSelectorSchema).min(1).max(GITHUB_INSTALL_LIMIT),
+  visibility: visibilitySchema.optional(),
 });

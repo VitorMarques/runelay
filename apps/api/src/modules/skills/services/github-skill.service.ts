@@ -4,9 +4,11 @@ import {
   attemptSync,
   fail,
   type GithubSkillCandidate,
+  type InstallGithubSkillsInput,
   ok,
   type Result,
   SKILL_DOCUMENT_LIMIT,
+  type SkillInstallView,
 } from "@runelay/shared";
 import { z } from "zod";
 import { env } from "@/config/env";
@@ -151,16 +153,18 @@ const loadRepository = async (source: string, signal: AbortSignal) => {
   return ok({ ...loaded.data, repository, candidates, allCandidates: loaded.data.candidates });
 };
 
+type Repository = NonNullable<Awaited<ReturnType<typeof loadRepository>>["data"]>;
+
 export const discoverGithubSkills = async (source: string): Promise<Result<GithubSkillCandidate[]>> => {
   const result = await loadRepository(source, AbortSignal.timeout(TIMEOUT_MS));
   return result.error ? result : ok(result.data.candidates);
 };
 
-export const installGithubSkill = async (organizationId: string, source: string, selector?: string) => {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-  const result = await loadRepository(source, signal);
-  if (result.error) return result;
-  const { repository, sha, candidates, allCandidates, entries } = result.data;
+const downloadSkill = async (
+  { repository, sha, candidates, allCandidates, entries }: Repository,
+  selector: string | undefined,
+  signal: AbortSignal,
+) => {
   const exactPath = candidates.find(({ path }) => path === selector);
   const matches = exactPath
     ? [exactPath]
@@ -210,7 +214,33 @@ export const installGithubSkill = async (organizationId: string, source: string,
     }
     return { content, files };
   }, "UPSTREAM_FAILED");
-  return downloaded.error
-    ? downloaded
-    : installSkillDocument(organizationId, { filename: candidate.name, slug: candidate.name, ...downloaded.data });
+  return downloaded.error ? downloaded : ok({ filename: candidate.name, slug: candidate.name, ...downloaded.data });
+};
+
+export const installGithubSkill = async (organizationId: string, source: string, selector?: string) => {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const repository = await loadRepository(source, signal);
+  if (repository.error) return repository;
+  const document = await downloadSkill(repository.data, selector, signal);
+  return document.error ? document : installSkillDocument(organizationId, document.data);
+};
+
+export const installGithubSkills = async (
+  organizationId: string,
+  { source, skills, visibility }: InstallGithubSkillsInput,
+  viewerId: string | null = null,
+): Promise<Result<SkillInstallView>> => {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const repository = await loadRepository(source, signal);
+  if (repository.error) return repository;
+  const outcome: SkillInstallView = { installed: [], failed: [] };
+  for (const path of skills) {
+    const document = await downloadSkill(repository.data, path, signal);
+    const created = document.error
+      ? document
+      : installSkillDocument(organizationId, { ...document.data, visibility }, viewerId);
+    if (created.error) outcome.failed.push({ path, code: created.error.code, message: created.error.message });
+    else outcome.installed.push(created.data.slug);
+  }
+  return ok(outcome);
 };
