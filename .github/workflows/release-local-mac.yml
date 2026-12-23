@@ -1,0 +1,71 @@
+name: release with a local mac build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Tag to publish. Its draft release must already hold the mac files from npm run dist:mac"
+        required: true
+      run-id:
+        description: "Release run that built the Windows and Linux installers"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.version }}
+  RUN_ID: ${{ inputs.run-id }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+      - name: Check that the installers come from the tagged commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .head_sha)" = "$(git rev-parse HEAD)"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: desktop-*
+          path: dist/desktop
+          merge-multiple: true
+          run-id: ${{ inputs.run-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download the mac files from the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "$TAG" --dir dist/desktop --pattern 'runelay-mac-*' --pattern latest-mac.yml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Sign the update manifest
+        env:
+          RUNELAY_UPDATE_SIGNING_KEY: ${{ secrets.RUNELAY_UPDATE_SIGNING_KEY }}
+        run: |
+          node desktop/scripts/sign-update-manifest.js dist/desktop
+          test -s dist/desktop/SHA256SUMS && test -s dist/desktop/SHA256SUMS.sig
+          for file in runelay-mac-arm64.dmg runelay-mac-x64.dmg runelay-mac-arm64.zip runelay-mac-x64.zip runelay-win-x64.exe runelay-linux-x86_64.AppImage runelay-linux-arm64.AppImage; do
+            grep -q "  $file\$" dist/desktop/SHA256SUMS || { echo "SHA256SUMS does not list $file"; exit 1; }
+          done
+          for file in latest-mac.yml latest-linux.yml latest-linux-arm64.yml latest.yml; do
+            grep -qx "version: ${TAG#v}" "dist/desktop/$file" || { echo "$file is not ${TAG#v}"; exit 1; }
+          done
+          grep -q "runelay-mac-arm64.zip" dist/desktop/latest-mac.yml && grep -q "runelay-mac-x64.zip" dist/desktop/latest-mac.yml
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sed "s#ghcr.io/andsu-dev/runelay#ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/runelay#" deploy/compose.yaml > compose.yaml
+          awk -v tag="## $TAG" '$0 == tag {found=1; next} /^## / && found {exit} found' CHANGELOG.md > release-notes.md
+          gh release upload "$TAG" deploy/install.sh compose.yaml dist/desktop/* --clobber
+          gh release edit "$TAG" --title "runelay $TAG" --notes-file release-notes.md --verify-tag --draft=false --latest
