@@ -25,5 +25,7 @@ contextBridge.exposeInMainWorld("runelayDesktop", {
   doctor: () => ipcRenderer.invoke("runelay:doctor"),
   getSkillsSyncStatus: () => ipcRenderer.invoke("runelay:skills-sync-status"),
   setSkillsSync: (enabled) => ipcRenderer.invoke("runelay:set-skills-sync", enabled),
+  getUpdateStatus: () => ipcRenderer.invoke("runelay:update-status"),
+  installUpdate: () => ipcRenderer.invoke("runelay:install-update"),
   openPath: (path) => ipcRenderer.invoke("runelay:open-path", path),
 });

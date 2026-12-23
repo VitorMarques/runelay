@@ -8,6 +8,8 @@ const POLL_LIMIT = 100;
 export const DESKTOP_DOWNLOAD_URL = "https://runelay.com/download";
 export const desktopConnectLink = (origin: string) => `runelay://connect?url=${encodeURIComponent(origin)}`;
 
+export const DESKTOP_OPEN_LINK = "runelay://open";
+
 export const CONTRIBUTE_URL = "https://github.com/sponsors/Andsu-dev";
 
 export const UPDATE_COMMAND = "cd ~/runelay && docker compose pull && docker compose up -d";

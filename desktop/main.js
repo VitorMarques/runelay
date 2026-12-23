@@ -138,6 +138,7 @@ let pendingEntry = null;
 let updateBusy = false;
 let autoUpdatePromise = null;
 let autoUpdate = null;
+let installerVersion = null;
 let skillSync = null;
 let skillStatus = null;
 let localPort = PREFERRED_PORT;
@@ -1025,6 +1026,14 @@ const registerBridge = () => {
       const failure = await shell.openPath(path);
       return { error: failure || null };
     }),
+  );
+  ipcMain.handle(
+    "runelay:update-status",
+    guard(() => updateStatus()),
+  );
+  ipcMain.handle(
+    "runelay:install-update",
+    localGuard(() => updateFromPanel()),
   );
   ipcMain.handle(
     "runelay:set-startup",
@@ -2091,6 +2100,7 @@ const checkForUpdate = async (manual = false, note = "") => {
     }));
     if (expected.error) return openReleasePage(update, expected.error);
     downloading = true;
+    installerVersion = update.version;
     if ((!window || window.isDestroyed()) && Notification.isSupported()) {
       new Notification({ title: text().downloading.title(update.version), body: text().downloading.body }).show();
     }
@@ -2101,6 +2111,7 @@ const checkForUpdate = async (manual = false, note = "") => {
     if (manual || downloading) dialog.showErrorBox(text().updateFailed, error instanceof Error ? error.message : String(error));
   } finally {
     updateBusy = false;
+    installerVersion = null;
   }
 };
 
@@ -2189,6 +2200,17 @@ const checkForUpdates = async (manual = false) => {
   const updater = await autoUpdatePromise;
   if (updater && (await updater.check(manual))) return;
   return checkForUpdate(manual);
+};
+
+const updateStatus = () => {
+  if (installerVersion) return { state: "downloading", version: installerVersion };
+  return autoUpdate?.status() ?? { state: "idle", version: null };
+};
+
+const updateFromPanel = () => {
+  if (autoUpdate?.readyVersion()) installUpdate();
+  else checkForUpdates(true);
+  return { error: null };
 };
 
 const scheduleUpdateChecks = () => {

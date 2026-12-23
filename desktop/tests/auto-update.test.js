@@ -74,6 +74,21 @@ test("a verified download offers Restart to update and installs in place", async
   expect(updater.calls.install).toEqual([[true, true]]);
 });
 
+test("the status follows the download, the verified file and a failure", async () => {
+  let result = { hash: "h" };
+  const { updater, autoUpdate } = setup({ verify: async () => result });
+  expect(autoUpdate.status()).toEqual({ state: "idle", version: null });
+  updater.emit("update-available", { version: "9.0.0" });
+  expect(autoUpdate.status()).toEqual({ state: "downloading", version: "9.0.0" });
+  updater.emit("update-downloaded", { version: "9.0.0", downloadedFile: "/cache/update" });
+  expect(autoUpdate.status()).toEqual({ state: "downloading", version: "9.0.0" });
+  await flush();
+  expect(autoUpdate.status()).toEqual({ state: "ready", version: "9.0.0" });
+  result = { error: "mismatch" };
+  await download(updater, "9.0.1");
+  expect(autoUpdate.status()).toEqual({ state: "idle", version: null });
+});
+
 test("a download that fails the signed manifest is never installed", async () => {
   const { updater, events, autoUpdate } = setup({ verify: async () => ({ error: "mismatch" }) });
   await download(updater);

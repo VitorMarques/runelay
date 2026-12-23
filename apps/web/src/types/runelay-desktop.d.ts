@@ -66,6 +66,11 @@ export interface DesktopDoctorResult {
   checks: DesktopDoctorCheck[];
 }
 
+export interface DesktopUpdateStatus {
+  state: "idle" | "downloading" | "ready";
+  version: string | null;
+}
+
 export interface RunelayDesktopBridge {
   listServers(): Promise<DesktopServerList>;
   addServer(input: { name?: string; url: string }): Promise<{ error: string | null; id: string | null }>;
@@ -78,6 +83,8 @@ export interface RunelayDesktopBridge {
   saveAgentKey?(apiKey: string): Promise<{ error: string | null }>;
   setupAgents?(onProgress: (event: DesktopSetupEvent) => void): Promise<DesktopSetupResult>;
   doctor?(): Promise<DesktopDoctorResult>;
+  getUpdateStatus?(): Promise<DesktopUpdateStatus>;
+  installUpdate?(): Promise<{ error: string | null }>;
   openPath?(path: string): Promise<{ error: string | null }>;
   platform?: string;
 }

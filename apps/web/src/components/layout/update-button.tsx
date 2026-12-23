@@ -8,21 +8,39 @@ import { Popover } from "@/components/ui/overlay/popover";
 import { translate, translateError, useT } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import {
-  DESKTOP_DOWNLOAD_URL,
+  DESKTOP_OPEN_LINK,
   startUpdate,
   UPDATE_COMMAND,
   versionQuery,
   waitForVersionChange,
 } from "@/modules/system/api/system.api";
 import { ReleaseNotes } from "@/modules/system/components/release-notes";
+import { useDesktopUpdate } from "@/modules/system/hooks/use-desktop-update";
 
 export function UpdateButton() {
   const t = useT();
   const { data } = useQuery(versionQuery);
   const [open, setOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const desktop = useDesktopUpdate(Boolean(data?.desktop && data.updateAvailable));
 
   if (!data?.updateAvailable) return null;
+
+  const busy = updating || desktop.downloading;
+
+  const busyLabel = desktop.downloading ? "layout.update.downloading" : "layout.update.updatingTo";
+
+  const desktopHint = !desktop.supported
+    ? "layout.update.desktopBrowserHint"
+    : desktop.ready
+      ? "layout.update.desktopReadyHint"
+      : "layout.update.desktopHint";
+
+  const updateDesktop = () => {
+    setOpen(false);
+    if (desktop.supported) desktop.install();
+    else window.location.assign(DESKTOP_OPEN_LINK);
+  };
 
   const copyCommand = () =>
     navigator.clipboard.writeText(UPDATE_COMMAND).then(
@@ -63,10 +81,10 @@ export function UpdateButton() {
       trigger={
         <m.button
           type="button"
-          disabled={updating}
+          disabled={busy}
           aria-label={
-            updating
-              ? t("layout.update.updatingTo", { version: data.latest ?? "" })
+            busy
+              ? t(busyLabel, { version: data.latest ?? "" })
               : t("layout.update.available", { version: data.latest ?? "" })
           }
           initial={{ opacity: 0, scale: 0.8 }}
@@ -77,12 +95,12 @@ export function UpdateButton() {
           className="relative flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-200 not-disabled:hover:bg-foreground/[0.06] not-disabled:hover:text-foreground disabled:opacity-70"
         >
           <HugeiconsIcon
-            icon={updating ? RefreshIcon : Download04Icon}
+            icon={busy ? RefreshIcon : Download04Icon}
             size={16}
             strokeWidth={1.6}
-            className={updating ? "animate-spin" : undefined}
+            className={busy ? "animate-spin" : undefined}
           />
-          {!updating && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground" />}
+          {!busy && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground" />}
         </m.button>
       }
     >
@@ -108,7 +126,7 @@ export function UpdateButton() {
         )}
         <p className="text-[12px] text-muted-foreground">
           {data.desktop
-            ? t("layout.update.desktopHint")
+            ? t(desktopHint)
             : data.canUpdate
               ? t("layout.update.serverHint")
               : t("layout.update.manualHint")}
@@ -118,8 +136,12 @@ export function UpdateButton() {
             {t("layout.update.notNow")}
           </Button>
           {data.desktop ? (
-            <Button size="sm" cue="tap" onClick={() => window.open(DESKTOP_DOWNLOAD_URL, "_blank")}>
-              {t("layout.update.download")}
+            <Button size="sm" cue="tap" onClick={updateDesktop}>
+              {!desktop.supported
+                ? t("layout.update.openApp")
+                : desktop.ready
+                  ? t("layout.update.restart")
+                  : t("layout.update.update")}
             </Button>
           ) : (
             <Button size="sm" cue="tap" onClick={data.canUpdate ? update : copyCommand}>
