@@ -8,6 +8,7 @@ import {
   type SkillView,
   type SkillWriteInput,
   type UpdateSkillInput,
+  type Visibility,
 } from "@runelay/shared";
 import { splitFrontmatter } from "@runelay/shared/frontmatter";
 import {
@@ -46,12 +47,15 @@ export const installSkillDocument = (
     content,
     slug: requestedSlug,
     files,
+    visibility,
   }: {
     filename: string;
     content: string;
     slug?: string;
     files?: SkillFileInput[];
+    visibility?: Visibility;
   },
+  viewerId: string | null = null,
 ): Result<SkillView> => {
   const { meta, body } = splitFrontmatter(content);
   const name = typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : filename;
@@ -67,9 +71,10 @@ export const installSkillDocument = (
     description: typeof meta.description === "string" ? meta.description : "",
     body: body.trim(),
     files,
+    visibility,
   });
   if (!parsed.success) return fail("INVALID_INPUT", "The document does not produce a valid Runelay skill.");
-  return createSkill(organizationId, parsed.data);
+  return createSkill(organizationId, parsed.data, viewerId);
 };
 
 export const updateSkill = (

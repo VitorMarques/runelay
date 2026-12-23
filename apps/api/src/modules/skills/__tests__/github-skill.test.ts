@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, expect, spyOn, test } from "bun:test";
-import type { GithubSkillCandidate, SkillView } from "@runelay/shared";
+import type { GithubSkillCandidate, SkillInstallView, SkillView } from "@runelay/shared";
 import { env } from "@/config/env";
 import { consumeGithubQuota, resetGithubQuota } from "@/modules/skills/middlewares/github-rate-limit";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
@@ -210,6 +210,31 @@ test("refuses oversized packages and downloads without writing a partial skill",
   const huge = await install(REPOSITORY, "review");
   expect(huge.status).toBe(502);
   expect((await body(huge)).error?.message).toContain("size limit");
+});
+
+test("installs many skills reading the tree once, and one failure does not stop the others", async () => {
+  const urls = fakeGithub();
+  const owner = await signUp("Batch Owner");
+  const installMany = (json: object) =>
+    call("/v1/skills/github/install-many", { method: "POST", cookie: owner.cookie, json });
+  expect((await installMany({ source: REPOSITORY, skills: [] })).status).toBe(400);
+  expect((await installMany({ source: REPOSITORY, skills: Array(51).fill("review") })).status).toBe(400);
+  expect(urls).toEqual([]);
+  const result = await installMany({
+    source: REPOSITORY,
+    skills: [".", SKILL_PATH, SKILL_PATH, "absent"],
+    visibility: "private",
+  });
+  expect(result.status).toBe(200);
+  const { data } = await body<SkillInstallView>(result);
+  expect(data?.installed).toEqual(["agent-skills", "review"]);
+  expect(data?.failed.map(({ path, code }) => [path, code])).toEqual([
+    [SKILL_PATH, "ALREADY_EXISTS"],
+    ["absent", "SKILL_NOT_FOUND"],
+  ]);
+  expect(urls.filter((url) => url.startsWith("https://api.github.com/"))).toHaveLength(2);
+  const installed = await body<SkillView>(await call("/v1/skills/review", { cookie: owner.cookie }));
+  expect(installed.data?.visibility).toBe("private");
 });
 
 test("reports a folder that cannot become a skill slug", async () => {
