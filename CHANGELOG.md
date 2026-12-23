@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## v1.3.7
 
 ### Connectors
 
 - Community connectors approved on runelay.com show up in the catalog without a new version. The server reads the list from runelay cloud at most every 10 minutes, keeps the last one for offline use, and sends no identifier. `RUNELAY_COMMUNITY_CATALOG=0` turns it off.
 - Connectors are submitted at [runelay.com/integrations/submit](https://runelay.com/integrations/submit/), without a pull request.
+- SellTape joined the catalog.
 
 ### Desktop
 
