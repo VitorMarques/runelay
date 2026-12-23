@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.6
+
+### Skills
+
+- Adding skills from a GitHub link lists every skill of the repository with all of them selected, and installs the chosen ones together. A skill that fails shows the reason in its own row and does not stop the others.
+- `POST /v1/skills/github/install-many` installs up to 50 skills of one repository in a single request.
+
+### Panel
+
+- Buttons keep their width while loading instead of growing and pushing the field next to them.
+
 ## v1.3.5
 
 ### API

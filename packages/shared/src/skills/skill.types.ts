@@ -1,10 +1,12 @@
 import type { z } from "zod";
+import type { ErrorCode } from "../result/result.types";
 import type { Visibility } from "../visibility/visibility.types";
 import type {
   createSkillSchema,
   exportSkillsSchema,
   importedSkillSchema,
   importSkillsSchema,
+  installGithubSkillsSchema,
   listSkillsSchema,
   skillFileSchema,
   skillWriteSchema,
@@ -18,6 +20,7 @@ export type ImportSkillsInput = z.infer<typeof importSkillsSchema>;
 export type ExportSkillsInput = z.infer<typeof exportSkillsSchema>;
 export type SkillFileInput = z.infer<typeof skillFileSchema>;
 export type ImportedSkillInput = z.infer<typeof importedSkillSchema>;
+export type InstallGithubSkillsInput = z.infer<typeof installGithubSkillsSchema>;
 export type SkillWriteInput = z.infer<typeof skillWriteSchema>;
 
 export interface SkillListItemView {
@@ -53,4 +56,15 @@ export interface SkillExportView extends Omit<SkillView, "files"> {
 export interface GithubSkillCandidate {
   name: string;
   path: string;
+}
+
+export interface SkillInstallFailure {
+  path: string;
+  code: ErrorCode;
+  message: string;
+}
+
+export interface SkillInstallView {
+  installed: string[];
+  failed: SkillInstallFailure[];
 }

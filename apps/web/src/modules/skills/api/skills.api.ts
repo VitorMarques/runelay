@@ -2,6 +2,7 @@ import type {
   GithubSkillCandidate,
   Page,
   SkillFileView,
+  SkillInstallView,
   SkillListItemView,
   SkillView,
   UpdateSkillInput,
@@ -46,8 +47,14 @@ export const updateSkill = (slug: string, input: UpdateSkillInput) =>
 export const discoverGithubSkills = (source: string) =>
   api.post<GithubSkillCandidate[]>("/skills/github/discover", { source });
 
-export const installGithubSkill = (source: string, skill: string) =>
-  api.post<SkillView>("/skills/github/install", { source, skill });
+interface InstallGithubSkillsInput {
+  source: string;
+  skills: string[];
+  visibility: Visibility;
+}
+
+export const installGithubSkills = (input: InstallGithubSkillsInput) =>
+  api.post<SkillInstallView>("/skills/github/install-many", input);
 
 export const uploadSkill = (filename: string, content: string) =>
   api.post<SkillView>("/skills/upload", { filename, content });
