@@ -10,8 +10,8 @@ import { validate } from "@/shared/validator";
 
 export const catalogRoutes = new Hono<AppEnv>()
   .use(requireOrganization)
-  .get("/", validate("query", catalogQuerySchema), (c) =>
-    respond(c, listCatalog(c.var.organizationId, c.req.valid("query").query)),
+  .get("/", validate("query", catalogQuerySchema), async (c) =>
+    respond(c, await listCatalog(c.var.organizationId, c.req.valid("query").query)),
   )
   .post("/install", requirePermission("connections.create"), validate("json", installCatalogSchema), async (c) => {
     const { id, token, services, name } = c.req.valid("json");

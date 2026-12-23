@@ -4,6 +4,7 @@ import { backfillApiKeyOwners } from "@/modules/api-keys/repositories/api-key.re
 import { migrateAuth } from "@/modules/auth/lib/migrate-auth";
 import { setupUrl } from "@/modules/auth/lib/setup-token";
 import { countUsers } from "@/modules/auth/repositories/user.repository";
+import { startCommunityCatalog } from "@/modules/catalog/services/community-catalog.service";
 import { rehashSourceUrls } from "@/modules/sources/repositories/source.repository";
 import { startTelemetry } from "@/modules/system/services/telemetry.service";
 
@@ -19,6 +20,7 @@ Bun.serve({
   fetch: app.fetch,
 });
 
+startCommunityCatalog();
 startTelemetry();
 
 console.log(`runelay em ${env.PUBLIC_URL} · API em /v1 · MCP em /v1/mcp`);

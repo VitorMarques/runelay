@@ -70,6 +70,7 @@ const baseEnvSchema = z.object({
   RUNELAY_DOCKER: flag,
   RUNELAY_TELEMETRY: flagOn,
   RUNELAY_TELEMETRY_URL: z.url().default("https://runelay.cloud/v1/telemetry/ping"),
+  RUNELAY_COMMUNITY_CATALOG: flagOn,
   DO_NOT_TRACK: doNotTrack,
   RUNELAY_UPDATER_URL: z.url().optional(),
   RUNELAY_UPDATER_TOKEN: z.string().min(16).optional(),

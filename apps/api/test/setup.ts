@@ -8,6 +8,7 @@ process.env.RUNELAY_SETUP_TOKEN = "test-setup-token-0123";
 process.env.PUBLIC_URL = "http://localhost:4312";
 process.env.ALLOW_SIGNUP = "true";
 process.env.RUNELAY_TRUSTED_PROXY = "1";
+process.env.RUNELAY_COMMUNITY_CATALOG = "false";
 process.env.GITHUB_CLIENT_ID = "test-github-client";
 process.env.GITHUB_CLIENT_SECRET = "test-github-secret";
 process.env.WEB_DIST = join(import.meta.dir, "fixtures/web");
