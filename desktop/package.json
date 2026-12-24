@@ -11,7 +11,8 @@
   "scripts": {
     "server": "node scripts/build-server.js",
     "start": "npm run server && electron .",
-    "dist:mac": "npm run server -- --all --platform=darwin && electron-builder --mac --arm64 --x64 --publish never",
+    "dist:mac": "npm run server -- --all --platform=darwin && electron-builder --mac --arm64 --x64 --publish never && npm run compress:dmg",
+    "compress:dmg": "for f in dist/*.dmg; do hdiutil convert \"$f\" -quiet -format ULMO -o \"$f.lzma.dmg\" && mv \"$f.lzma.dmg\" \"$f\" || exit 1; done",
     "dist:linux": "npm run server -- --all --platform=linux && electron-builder --linux --arm64 --x64 --publish never",
     "dist:win": "npm run server -- --all --platform=win32 && electron-builder --win --x64 --publish never"
   },
@@ -88,6 +89,7 @@
     },
     "dmg": {
       "title": "runelay",
+      "writeUpdateInfo": false,
       "background": "build/background.png",
       "iconSize": 100,
       "window": {
