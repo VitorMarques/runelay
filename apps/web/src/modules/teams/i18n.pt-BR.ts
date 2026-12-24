@@ -26,7 +26,6 @@ export const teamsMessages = {
   context: {
     title: "Contexto",
     description: "Memórias e habilidades que os agentes recebem junto com esta conexão.",
-    empty: "Nada vinculado ainda.",
     link: "Vincular contexto",
     unlink: "Desvincular {name}",
     dialogDescription: {

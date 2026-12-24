@@ -3,7 +3,6 @@ import {
   type ActivityCallView,
   type ActivitySummaryView,
   attemptSync,
-  type DailyCallsView,
   ok,
   type Page,
   type RankedCountView,
@@ -11,8 +10,8 @@ import {
   type Result,
 } from "@runelay/shared";
 import { db } from "@/db/connection";
-import { EMPTY_TOTALS, RANKING_LIMIT, RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
-import type { ActivityTotalsRow, OnboardingRow, ToolCallRecord } from "@/modules/activity/types/activity.types";
+import { DAY_MS, RANKING_LIMIT, RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
+import type { ActivityBucketRow, OnboardingRow, ToolCallRecord } from "@/modules/activity/types/activity.types";
 import { likePattern } from "@/shared/utils/like-pattern";
 
 export const recordToolCall = ({ organizationId, apiKeyId, source, tool, ok, cached, durationMs }: ToolCallRecord) =>
@@ -31,14 +30,6 @@ const RESERVED_SQL = Object.values(RESERVED_SOURCES)
   .map((source) => `'${source}'`)
   .join(", ");
 
-const KIND_SQL = `CASE source
-  WHEN '${RESERVED_SOURCES.skills}' THEN 'skills'
-  WHEN '${RESERVED_SOURCES.memories}' THEN 'memories'
-  WHEN '${RESERVED_SOURCES.runelay}' THEN 'search'
-  ELSE 'connectors' END`;
-
-const CONNECTORS_ONLY = `AND source NOT IN (${RESERVED_SQL})`;
-
 const ownedByOther = (table: string, alias: string, column: string, viewer: string) =>
   `EXISTS (SELECT 1 FROM ${table} owned WHERE owned.organization_id = ${alias}.organization_id
      AND owned.${column} = ${alias}.${column === "name" ? "source" : "tool"}
@@ -49,16 +40,55 @@ const hiddenCall = (alias: string, viewer: string) =>
     OR (${alias}.source = '${RESERVED_SOURCES.skills}' AND ${ownedByOther("skills", alias, "slug", viewer)})
     OR (${alias}.source NOT IN (${RESERVED_SQL}) AND ${ownedByOther("sources", alias, "name", viewer)}))`;
 
-const visibleCalls = (viewer: string) =>
-  `(SELECT * FROM tool_calls visible WHERE NOT ${hiddenCall("visible", viewer)}) AS tool_calls`;
+const RESERVED_NAMES: string[] = Object.values(RESERVED_SOURCES);
 
-const rankingSql = (nameExpression: string, filter = "") =>
-  `SELECT ${nameExpression} AS name, COUNT(*) AS calls, ROUND(COUNT(*) * 1.0 / SUM(COUNT(*)) OVER (), 4) AS share
-   FROM ${visibleCalls("?3")}
-   WHERE organization_id = ?1 AND created_at >= date('now', ?2) ${filter}
-   GROUP BY ${nameExpression}
-   ORDER BY calls DESC, name
-   LIMIT ${RANKING_LIMIT}`;
+const KIND_OF: Record<string, string> = {
+  [RESERVED_SOURCES.skills]: "skills",
+  [RESERVED_SOURCES.memories]: "memories",
+  [RESERVED_SOURCES.runelay]: "search",
+};
+
+const isContext = ({ source }: ActivityBucketRow) => RESERVED_NAMES.includes(source);
+
+const sumOf = (rows: ActivityBucketRow[], field: "calls" | "errors" | "durationMs") =>
+  rows.reduce((total, row) => total + row[field], 0);
+
+const round = (value: number, digits = 0) => {
+  const factor = 10 ** digits;
+  return (Math.sign(value) * Math.round(Math.abs(value) * factor)) / factor;
+};
+
+const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
+
+const rank = (rows: ActivityBucketRow[], nameOf: (row: ActivityBucketRow) => string): RankedCountView[] => {
+  const total = sumOf(rows, "calls");
+  return [...Map.groupBy(rows, nameOf)]
+    .map(([name, group]) => ({ name, calls: sumOf(group, "calls") }))
+    .sort((a, b) => b.calls - a.calls || byName(a, b))
+    .slice(0, RANKING_LIMIT)
+    .map(({ name, calls }) => ({ name, calls, share: round(calls / total, 4) }));
+};
+
+const recentUsage = (rows: ActivityBucketRow[], source: string): RecentUsageView[] =>
+  [
+    ...Map.groupBy(
+      rows.filter((row) => row.source === source),
+      ({ tool }) => tool,
+    ),
+  ]
+    .map(([name, group]) => ({
+      name,
+      calls: sumOf(group, "calls"),
+      lastUsedAt:
+        group
+          .map((row) => row.lastUsedAt)
+          .sort()
+          .at(-1) ?? "",
+    }))
+    .sort((a, b) => (a.lastUsedAt === b.lastUsedAt ? byName(a, b) : a.lastUsedAt < b.lastUsedAt ? 1 : -1))
+    .slice(0, RANKING_LIMIT);
+
+const dayBefore = (now: number, days: number) => new Date(now - days * DAY_MS).toISOString().slice(0, 10);
 
 export const summarizeActivity = (
   organizationId: string,
@@ -66,65 +96,49 @@ export const summarizeActivity = (
   viewerId: string | null = null,
 ): Result<ActivitySummaryView> =>
   attemptSync(() => {
-    const currentStart = `-${days - 1} days`;
-    const previousStart = `-${days * 2 - 1} days`;
-    const totals = db
-      .query<ActivityTotalsRow, [string, string, string, string | null]>(
-        `WITH periods AS (
-           SELECT
-             COALESCE(SUM(created_at >= date('now', ?2)), 0) AS calls,
-             COALESCE(SUM(created_at >= date('now', ?2) AND ok = 0), 0) AS errors,
-             COALESCE(SUM(created_at < date('now', ?2)), 0) AS previous,
-             AVG(CASE WHEN created_at >= date('now', ?2) THEN duration_ms END) AS average
-           FROM ${visibleCalls("?4")}
-           WHERE organization_id = ?1 AND created_at >= date('now', ?3)
+    const now = Date.now();
+    const start = dayBefore(now, days - 1);
+    const rows = db
+      .query<ActivityBucketRow, [string, string, string | null]>(
+        `WITH buckets AS MATERIALIZED (
+           SELECT organization_id, substr(created_at, 1, 10) AS day, source, tool, COUNT(*) AS calls,
+             SUM(ok = 0) AS errors, SUM(duration_ms) AS durationMs, MAX(created_at) AS lastUsedAt
+           FROM tool_calls WHERE organization_id = ?1 AND created_at >= ?2
+           GROUP BY day, source, tool
          )
-         SELECT calls, errors,
-           CASE WHEN calls = 0 THEN 0 ELSE ROUND(errors * 1.0 / calls, 4) END AS errorRate,
-           CASE WHEN previous = 0 THEN NULL ELSE ROUND((calls - previous) * 100.0 / previous, 1) END AS changePercent,
-           CASE WHEN average IS NULL THEN NULL ELSE CAST(ROUND(average) AS INTEGER) END AS averageMs
-         FROM periods`,
+         SELECT day, source, tool, calls, errors, durationMs, lastUsedAt FROM buckets
+         WHERE NOT ${hiddenCall("buckets", "?3")}`,
       )
-      .get(organizationId, currentStart, previousStart, viewerId);
-    const daily = db
-      .query<DailyCallsView, [string, string, string | null]>(
-        `WITH RECURSIVE calendar(day) AS (
-           SELECT date('now', ?2)
-           UNION ALL SELECT date(day, '+1 day') FROM calendar WHERE day < date('now')
-         ),
-         counted AS (
-           SELECT date(created_at) AS day, COUNT(*) AS calls,
-             SUM(source IN (${RESERVED_SQL})) AS context, SUM(ok = 0) AS errors
-           FROM ${visibleCalls("?3")}
-           WHERE organization_id = ?1 AND created_at >= date('now', ?2)
-           GROUP BY date(created_at)
-         )
-         SELECT calendar.day, COALESCE(counted.calls, 0) AS calls,
-           COALESCE(counted.context, 0) AS context, COALESCE(counted.errors, 0) AS errors
-         FROM calendar LEFT JOIN counted ON counted.day = calendar.day
-         ORDER BY calendar.day`,
-      )
-      .all(organizationId, currentStart, viewerId);
-    const bySource = db
-      .query<RankedCountView, [string, string, string | null]>(rankingSql("source", CONNECTORS_ONLY))
-      .all(organizationId, currentStart, viewerId);
-    const topTools = db
-      .query<RankedCountView, [string, string, string | null]>(rankingSql("source || '.' || tool", CONNECTORS_ONLY))
-      .all(organizationId, currentStart, viewerId);
-    const byKind = db
-      .query<RankedCountView, [string, string, string | null]>(rankingSql(KIND_SQL))
-      .all(organizationId, currentStart, viewerId);
-    const recentQuery = db.query<RecentUsageView, [string, string, string, string | null]>(
-      `SELECT tool AS name, COUNT(*) AS calls, MAX(created_at) AS lastUsedAt
-       FROM ${visibleCalls("?4")}
-       WHERE organization_id = ?1 AND created_at >= date('now', ?2) AND source = ?3
-       GROUP BY tool
-       ORDER BY lastUsedAt DESC, name
-       LIMIT ${RANKING_LIMIT}`,
-    );
-    const recentSkills = recentQuery.all(organizationId, currentStart, RESERVED_SOURCES.skills, viewerId);
-    const recentMemories = recentQuery.all(organizationId, currentStart, RESERVED_SOURCES.memories, viewerId);
-    return { days, ...(totals ?? EMPTY_TOTALS), daily, bySource, topTools, byKind, recentSkills, recentMemories };
+      .all(organizationId, dayBefore(now, days * 2 - 1), viewerId);
+    const current = rows.filter(({ day }) => day >= start);
+    const connectors = current.filter((row) => !isContext(row));
+    const calls = sumOf(current, "calls");
+    const errors = sumOf(current, "errors");
+    const previous = sumOf(rows, "calls") - calls;
+    const byDay = Map.groupBy(current, ({ day }) => day);
+    return {
+      days,
+      calls,
+      errors,
+      errorRate: calls ? round(errors / calls, 4) : 0,
+      changePercent: previous ? round(((calls - previous) * 100) / previous, 1) : null,
+      averageMs: calls ? round(sumOf(current, "durationMs") / calls) : null,
+      daily: Array.from({ length: days }, (_, index) => {
+        const day = dayBefore(now, days - 1 - index);
+        const group = byDay.get(day) ?? [];
+        return {
+          day,
+          calls: sumOf(group, "calls"),
+          context: sumOf(group.filter(isContext), "calls"),
+          errors: sumOf(group, "errors"),
+        };
+      }),
+      bySource: rank(connectors, ({ source }) => source),
+      topTools: rank(connectors, ({ source, tool }) => `${source}.${tool}`),
+      byKind: rank(current, ({ source }) => KIND_OF[source] ?? "connectors"),
+      recentSkills: recentUsage(current, RESERVED_SOURCES.skills),
+      recentMemories: recentUsage(current, RESERVED_SOURCES.memories),
+    };
   }, "STORAGE_FAILED");
 
 export const findOnboardingProgress = (organizationId: string): Result<OnboardingRow | null> =>

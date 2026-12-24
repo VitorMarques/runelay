@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap");
+@import "./fonts/inter.css";
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
@@ -111,15 +111,17 @@
   --sidebar-active: oklch(0.17 0.003 260 / 0.06);
   --sidebar-active-foreground: var(--foreground);
   --app-icon: oklch(0.13 0.003 260);
-  --button-top: oklch(0.34 0.004 260);
-  --button-bottom: oklch(0.16 0.003 260);
+  --button-top: oklch(0.36 0.004 260);
+  --button-bottom: oklch(0.2 0.003 260);
   --button-edge: oklch(0.1 0.002 260);
-  --button-highlight: oklch(1 0 0 / 0.24);
+  --button-highlight: oklch(1 0 0 / 0.34);
+  --button-rim: oklch(1 0 0 / 0.12);
   --button-glow: oklch(0.17 0.003 260 / 0.28);
   --glass-fill: oklch(0.17 0.003 260 / 0.045);
   --glass-fill-hover: oklch(0.17 0.003 260 / 0.08);
   --glass-edge: oklch(0.17 0.003 260 / 0.1);
-  --glass-highlight: oklch(1 0 0 / 0.7);
+  --glass-highlight: oklch(1 0 0 / 0.9);
+  --glass-outline: oklch(0 0 0 / 0.04);
   --sheen: oklch(1 0 0 / 0.28);
   --silver-from: oklch(0.99 0 0);
   --silver-to: oklch(0.72 0.015 260);
@@ -169,15 +171,17 @@
   --sidebar: oklch(0.12 0.002 260);
   --sidebar-foreground: var(--foreground);
   --rail: oklch(0.165 0.002 260);
-  --button-top: oklch(1 0 0);
-  --button-bottom: oklch(0.84 0.004 260);
-  --button-edge: oklch(1 0 0 / 0.55);
-  --button-highlight: oklch(1 0 0 / 0.95);
+  --button-top: oklch(0.94 0.002 260);
+  --button-bottom: oklch(0.78 0.004 260);
+  --button-edge: oklch(0.56 0.005 260);
+  --button-highlight: oklch(1 0 0);
+  --button-rim: oklch(1 0 0 / 0.45);
   --button-glow: oklch(1 0 0 / 0.16);
   --glass-fill: oklch(1 0 0 / 0.05);
   --glass-fill-hover: oklch(1 0 0 / 0.09);
   --glass-edge: oklch(1 0 0 / 0.09);
-  --glass-highlight: oklch(1 0 0 / 0.1);
+  --glass-highlight: oklch(1 0 0 / 0.2);
+  --glass-outline: oklch(0 0 0 / 0.45);
   --sheen: oklch(1 0 0 / 0.55);
   --panel: oklch(0.13 0.002 260);
   --panel-item: oklch(0.8 0.004 260);
@@ -257,6 +261,7 @@
     background-image: linear-gradient(to bottom, var(--button-top), var(--button-bottom));
     box-shadow:
       inset 0 1px 0 var(--button-highlight),
+      inset 0 0 0 1px var(--button-rim),
       0 0 0 1px var(--button-edge),
       0 1px 2px oklch(0 0 0 / 0.18),
       0 8px 20px -8px var(--button-glow);
@@ -264,6 +269,7 @@
   .button-solid:not(:disabled):hover {
     box-shadow:
       inset 0 1px 0 var(--button-highlight),
+      inset 0 0 0 1px var(--button-rim),
       0 0 0 1px var(--button-edge),
       0 1px 2px oklch(0 0 0 / 0.18),
       0 10px 28px -8px var(--button-glow);
@@ -276,6 +282,7 @@
     box-shadow:
       inset 0 1px 0 var(--glass-highlight),
       inset 0 0 0 1px var(--glass-edge),
+      0 0 0 1px var(--glass-outline),
       0 1px 2px oklch(0 0 0 / 0.08);
   }
   .button-glass:not(:disabled):hover {
@@ -289,7 +296,8 @@
       var(--destructive)
     );
     box-shadow:
-      inset 0 1px 0 oklch(1 0 0 / 0.28),
+      inset 0 1px 0 oklch(1 0 0 / 0.34),
+      inset 0 0 0 1px oklch(1 0 0 / 0.12),
       0 0 0 1px color-mix(in oklab, var(--destructive) 80%, black),
       0 8px 20px -8px color-mix(in oklab, var(--destructive) 50%, transparent);
   }
@@ -389,6 +397,11 @@
   .animate-phone-slot:first-child {
     opacity: 1;
   }
+}
+
+@utility list-row-lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
 }
 
 @utility pressable {

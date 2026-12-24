@@ -15,6 +15,8 @@ for (const arch of arches) {
       "build",
       "--compile",
       "--minify",
+      "--bytecode",
+      "--format=esm",
       `--target=bun-${bunOs}-${arch}`,
       join("desktop", "scripts", "entry.ts"),
       join("apps", "api", "src", "modules", "gateway", "sandbox", "sandbox.worker.ts"),

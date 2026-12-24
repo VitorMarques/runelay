@@ -32,7 +32,6 @@ export const teamsMessages: MessagesShape<typeof ptBR> = {
   context: {
     title: "上下文",
     description: "智能体使用此连接时一并获得的记忆和技能。",
-    empty: "尚未关联任何内容。",
     link: "关联上下文",
     unlink: "取消关联 {name}",
     dialogDescription: {

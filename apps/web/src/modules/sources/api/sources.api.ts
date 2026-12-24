@@ -9,10 +9,12 @@ import type {
   SourceAuthDetectionView,
   SourceStatus,
   SourcesSummaryView,
+  SourceToolsView,
   SourceView,
+  ToolAccess,
   UpdateSourceInput,
 } from "@runelay/shared";
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 
 export const sourcesQuery = queryOptions({
@@ -37,6 +39,29 @@ export const sourceQuery = (name: string) =>
   queryOptions({
     queryKey: ["sources", name],
     queryFn: () => api.get<SourceView>(`/sources/${encodeURIComponent(name)}`),
+  });
+
+export interface SourceToolsFilter {
+  query?: string;
+  access?: ToolAccess;
+}
+
+export const sourceToolsKey = (name: string) => ["sources", name, "tools"];
+
+export const sourceToolsQuery = (name: string, { query, access }: SourceToolsFilter) =>
+  infiniteQueryOptions({
+    queryKey: [...sourceToolsKey(name), { query, access }],
+    queryFn: ({ pageParam }) =>
+      api.get<SourceToolsView>(
+        `/sources/${encodeURIComponent(name)}/tools?${new URLSearchParams({
+          ...(query ? { query } : {}),
+          ...(access ? { access } : {}),
+          cursor: String(pageParam),
+        })}`,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextCursor,
+    staleTime: 60_000,
   });
 
 export const sourceAuthQuery = (url: string) =>

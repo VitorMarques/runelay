@@ -1,6 +1,7 @@
 import { fail, ok, type Result } from "@runelay/shared";
 import { connectMcpRemote, connectStdio } from "@/modules/connectors/clients/mcp.client";
 import { connectOpenApi } from "@/modules/connectors/clients/openapi.client";
+import { RECONNECT_COOLDOWN_MS } from "@/modules/connectors/constants/connector.constants";
 import type { Connection, Tool } from "@/modules/connectors/types/connector.types";
 import { connectGoogle } from "@/modules/google/clients/google.client";
 import {
@@ -13,6 +14,8 @@ import type { Source, SourceKey } from "@/modules/sources/types/source.types";
 import { clearToolCache } from "@/modules/tool-cache/services/tool-cache.service";
 
 const live = new Map<string, Connection>();
+const opening = new Map<string, Promise<Result<Connection>>>();
+const failures = new Map<string, { until: number; result: Result<Connection> }>();
 
 const liveKey = ({ organizationId, name }: SourceKey) => `${organizationId}/${name}`;
 
@@ -45,6 +48,7 @@ const watchAuth = (key: SourceKey, connection: Connection): Connection => {
 export const disconnectSource = async (key: SourceKey): Promise<void> => {
   const connection = live.get(liveKey(key));
   live.delete(liveKey(key));
+  failures.delete(liveKey(key));
   clearToolCache(key);
   await connection?.close().catch(() => {});
 };
@@ -55,6 +59,7 @@ export const connectSource = async (key: SourceKey): Promise<Result<Connection>>
   if (source.error) return source;
   const connection = await open(source.data);
   if (connection.error) {
+    failures.set(liveKey(key), { until: Date.now() + RECONNECT_COOLDOWN_MS, result: connection });
     updateStatus(key, {
       status: connection.error.code === "NEEDS_AUTH" ? "needs_auth" : "error",
       error: connection.error.message,
@@ -67,6 +72,15 @@ export const connectSource = async (key: SourceKey): Promise<Result<Connection>>
   return ok(watched);
 };
 
+const connectOnDemand = (key: SourceKey): Promise<Result<Connection>> => {
+  const id = liveKey(key);
+  const failure = failures.get(id);
+  if (failure && failure.until > Date.now()) return Promise.resolve(failure.result);
+  const pending = opening.get(id) ?? connectSource(key).finally(() => opening.delete(id));
+  opening.set(id, pending);
+  return pending;
+};
+
 export const listLiveTools = async (
   organizationId: string,
   viewerId: string | null = null,
@@ -77,7 +91,7 @@ export const listLiveTools = async (
   await Promise.all(
     enabled
       .filter((source) => !live.has(liveKey(source)) && source.status !== "needs_auth")
-      .map((source) => connectSource(source)),
+      .map((source) => connectOnDemand(source)),
   );
   return ok(enabled.flatMap((source) => live.get(liveKey(source))?.tools ?? []));
 };
@@ -90,7 +104,7 @@ export const listSourceTools = async (key: SourceKey): Promise<Result<Tool[]>> =
   if (!source.data.enabled) return disabledSource(key.name);
   const current = live.get(liveKey(key));
   if (current) return ok(current.tools);
-  const connected = await connectSource(key);
+  const connected = await connectOnDemand(key);
   return connected.error ? connected : ok(connected.data.tools);
 };
 

@@ -29,6 +29,26 @@ export const sourcesMessages: MessagesShape<typeof ptBR> = {
   },
   loginOn: "登录于 {date}",
   back: "连接器",
+  panel: {
+    settings: "设置",
+    account: "账户",
+    notConnected: "未连接",
+  },
+  toolList: {
+    title: "工具",
+    search: "搜索工具...",
+    all: "全部",
+    read: "读取",
+    write: "写入",
+    emptyTitle: "未找到工具",
+    emptyDescription: "换个名称试试，或清除搜索。",
+    loginTitle: "登录后即可查看工具",
+    loginDescription: "连接生效后，工具会显示在这里。",
+    pausedTitle: "连接已暂停",
+    pausedDescription: "启用连接以查看其工具。",
+    noParams: "无参数",
+    required: "必填",
+  },
   cache: {
     label: "读取缓存",
     hint: "相同的读取请求直接复用结果，不再调用服务。此连接上的任何写入都会清空缓存。",
@@ -110,9 +130,6 @@ export const sourcesMessages: MessagesShape<typeof ptBR> = {
     skipped: "已跳过 {name}：{reason}",
   },
   google: {
-    service: "服务",
-    account: "账号",
-    notConnected: "尚未登录",
     ownClient:
       "使用你自己的 Google Cloud OAuth 客户端，可请求 runelay 默认不申请的 scope，例如 Drive 完整访问权限（https://www.googleapis.com/auth/drive）。Google 要求提供 client secret。保存后请重新登录。",
     ownClientSave: "保存客户端",

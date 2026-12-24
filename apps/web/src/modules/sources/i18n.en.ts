@@ -30,6 +30,26 @@ export const sourcesMessages: MessagesShape<typeof ptBR> = {
   },
   loginOn: "signed in {date}",
   back: "Connectors",
+  panel: {
+    settings: "Settings",
+    account: "Account",
+    notConnected: "Not connected",
+  },
+  toolList: {
+    title: "Tools",
+    search: "Search tools...",
+    all: "All",
+    read: "Read",
+    write: "Write",
+    emptyTitle: "No tools found",
+    emptyDescription: "Try another name or clear the search.",
+    loginTitle: "Sign in to see the tools",
+    loginDescription: "Tools show up here as soon as the connection is active.",
+    pausedTitle: "Connection paused",
+    pausedDescription: "Turn the connection on to see its tools.",
+    noParams: "No parameters",
+    required: "required",
+  },
   cache: {
     label: "Read cache",
     hint: "Repeats identical reads without calling the service again. Any write on this connection clears the cache.",
@@ -113,9 +133,6 @@ export const sourcesMessages: MessagesShape<typeof ptBR> = {
     skipped: "{name} was left out: {reason}",
   },
   google: {
-    service: "Service",
-    account: "Account",
-    notConnected: "Not signed in yet",
     ownClient:
       "Use your own Google Cloud OAuth client to request scopes runelay does not ask for, such as full Drive access (https://www.googleapis.com/auth/drive). Google requires the client secret. Sign in again after saving.",
     ownClientSave: "Save client",

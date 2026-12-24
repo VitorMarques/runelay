@@ -77,6 +77,32 @@ test("fails when the source cannot connect", async () => {
   expect((await findTool(account.organizationId, "down.tool")).error?.code).toBe("CONNECTION_FAILED");
 });
 
+test("opens one connection for simultaneous uses", async () => {
+  await disconnectSource(key("api"));
+  const spy = spyOn(openapiClient, "connectOpenApi");
+  try {
+    const found = await Promise.all([1, 2, 3].map(() => findTool(account.organizationId, "api.ping")));
+    expect(found.every(({ error }) => error === null)).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("waits before retrying a connection that just failed, unless asked to reconnect", async () => {
+  await disconnectSource(key("api"));
+  const spy = spyOn(openapiClient, "connectOpenApi").mockImplementation(async () => fail("CONNECTION_FAILED"));
+  try {
+    await findTool(account.organizationId, "api.ping");
+    expect((await findTool(account.organizationId, "api.ping")).error?.code).toBe("CONNECTION_FAILED");
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
+  expect((await connectSource(key("api"))).error).toBeNull();
+  expect((await findTool(account.organizationId, "api.ping")).error).toBeNull();
+});
+
 test("refuses tools of a disabled source without reconnecting it", async () => {
   const result = await findTool(account.organizationId, "off.tool");
   expect(result.error?.code).toBe("TOOL_NOT_FOUND");

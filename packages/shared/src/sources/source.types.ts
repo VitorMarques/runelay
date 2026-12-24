@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { CatalogAuth } from "../catalog/catalog.types";
+import type { Page } from "../pagination/pagination.types";
 import type { Visibility } from "../visibility/visibility.types";
 import type {
   addConnectionToolSchema,
@@ -15,6 +16,7 @@ import type {
   importSourceSchema,
   importSourcesSchema,
   listSourcesSchema,
+  listSourceToolsSchema,
   mcpRemoteConfigSchema,
   oauthClientSchema,
   openApiConfigSchema,
@@ -22,6 +24,7 @@ import type {
   sourceConfigSchema,
   sourceStatusSchema,
   stdioConfigSchema,
+  toolAccessSchema,
   updateSourceSchema,
 } from "./source.schema";
 
@@ -41,6 +44,8 @@ export type ImportSourceInput = z.infer<typeof importSourceSchema>;
 export type OAuthClientInput = z.infer<typeof oauthClientSchema>;
 export type ImportedOAuthInput = z.infer<typeof importedOAuthSchema>;
 export type ListSourcesInput = z.infer<typeof listSourcesSchema>;
+export type ListSourceToolsInput = z.infer<typeof listSourceToolsSchema>;
+export type ToolAccess = z.infer<typeof toolAccessSchema>;
 export type SourceAuthKind = z.infer<typeof sourceAuthKindSchema>;
 export type DetectSourceAuthInput = z.infer<typeof detectSourceAuthSchema>;
 export type BulkSourceVisibilityInput = z.infer<typeof bulkSourceVisibilitySchema>;
@@ -121,4 +126,22 @@ export interface SourcesSummaryView {
 
 export interface SourceAuthDetectionView {
   auth: SourceAuthKind;
+}
+
+export interface ToolParamView {
+  name: string;
+  type: string | null;
+  description: string | null;
+  required: boolean;
+}
+
+export interface SourceToolView {
+  name: string;
+  description: string;
+  readOnly: boolean;
+  params: ToolParamView[];
+}
+
+export interface SourceToolsView extends Page<SourceToolView> {
+  counts: { all: number; read: number; write: number };
 }

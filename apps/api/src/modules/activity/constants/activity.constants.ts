@@ -8,6 +8,6 @@ export const ONBOARDING_STEPS: Omit<OnboardingStepView, "done">[] = [
   { id: "agent", label: "Use o runelay no seu agente", to: "/setup" },
 ];
 
-export const EMPTY_TOTALS = { calls: 0, errors: 0, errorRate: 0, changePercent: null, averageMs: null };
+export const DAY_MS = 86_400_000;
 
 export const RESERVED_SOURCES = { skills: "skills", memories: "memories", runelay: "runelay" } as const;

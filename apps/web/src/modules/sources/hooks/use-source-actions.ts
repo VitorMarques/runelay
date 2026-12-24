@@ -7,6 +7,7 @@ import {
   deleteSource,
   sourcesQuery,
   sourcesSummaryQuery,
+  sourceToolsKey,
   startSourceOAuth,
   testSource,
   updateSource,
@@ -91,7 +92,10 @@ export const useSourceActions = (name: string) => {
       );
     },
     onError: (error) => toast(translateError(error), "error"),
-    onSettled: refreshSummary,
+    onSettled: () => {
+      refreshSummary();
+      queryClient.invalidateQueries({ queryKey: sourceToolsKey(name) });
+    },
   });
 
   const login = useMutation({
@@ -126,6 +130,7 @@ export const useSourceActions = (name: string) => {
     onError: (error) => toast(translateError(error), "error"),
     onSettled: () => {
       refreshSummary();
+      queryClient.invalidateQueries({ queryKey: sourceToolsKey(name) });
       queryClient.invalidateQueries({ queryKey: ["catalog"] });
     },
   });

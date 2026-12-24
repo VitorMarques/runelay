@@ -2017,6 +2017,7 @@ const downloadInstaller = async ({ fileName, url }) => {
   if (!response.ok || !response.body) throw new Error(text().downloadFailed(response.status));
   const total = Number(response.headers.get("content-length")) || 0;
   let received = 0;
+  rmSync(target, { force: true });
   const progress = async function* (source) {
     for await (const chunk of source) {
       received += chunk.length;

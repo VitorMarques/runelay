@@ -1,3 +1,4 @@
+import { translate } from "./i18n";
 import { queryClient } from "./query-client";
 import { toast } from "./toast";
 
@@ -8,11 +9,16 @@ interface OAuthDone {
 
 const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("runelay-oauth");
 
-channel?.addEventListener("message", ({ data }: MessageEvent<OAuthDone>) => {
-  queryClient.invalidateQueries();
-  if (data.error) toast(`O login de ${data.name} falhou: ${data.error}`, "error");
-  else toast(`${data.name} conectada.`);
-});
+let startedHere = false;
+
+export const listenOAuthTabs = (openConnector: (done: OAuthDone) => void) =>
+  channel?.addEventListener("message", ({ data }: MessageEvent<OAuthDone>) => {
+    queryClient.invalidateQueries();
+    if (data.error) toast(`${data.name}: ${translate("sources.loginFailed", { error: data.error })}`, "error");
+    else toast(translate("sources.toasts.connected", { name: data.name }));
+    if (startedHere && window.location.pathname.startsWith("/connectors")) openConnector(data);
+    startedHere = false;
+  });
 
 export const openPendingTab = () => {
   const tab = window.open("", "_blank");
@@ -25,6 +31,7 @@ export const sendTab = (tab: Window | null, url: string | null) => {
     tab?.close();
     return false;
   }
+  startedHere = true;
   if (tab) tab.location.href = url;
   else window.location.assign(url);
   return true;

@@ -1,5 +1,6 @@
 import { serveStatic } from "@hono/bun";
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import { env } from "@/config/env";
 import { activityRoutes, onboardingRoutes, toolsRoutes } from "@/modules/activity/routes/activity.routes";
 import { apiKeysRoutes } from "@/modules/api-keys/routes/api-keys.routes";
@@ -60,6 +61,7 @@ export const app = new Hono()
   .use(SIGN_IN_PATH, loginLockout)
   .route("/v1", v1)
   .all("/v1/*", (c) => respondError(c, "NOT_FOUND"))
+  .use("/assets/*", compress())
   .use("/assets/*", async (c, next) => {
     await next();
     if (c.res.ok && !c.res.headers.get("content-type")?.startsWith("text/html"))

@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/ui/display/page-header";
 import { SearchField } from "@/components/ui/form/search-field";
 import { useT } from "@/lib/i18n";
 import { type RawSearch, searchEnum, searchString, searchValidator } from "@/lib/search-params";
+import { skillsQuery } from "@/modules/skills/api/skills.api";
 import { AddSkillDialog } from "@/modules/skills/components/add-skill-dialog";
 import { SkillList } from "@/modules/skills/components/skill-list";
 import { SkillsTotal } from "@/modules/skills/components/skills-total";
@@ -18,6 +19,10 @@ const validateSearch = searchValidator((search: RawSearch) => ({
 
 export const Route = createFileRoute("/_app/skills/")({
   validateSearch,
+  loaderDeps: ({ search }) => search,
+  loader: ({ context, deps: { query = "", visibility } }) => {
+    void context.queryClient.prefetchInfiniteQuery(skillsQuery(query, visibility));
+  },
   component: SkillsPage,
 });
 

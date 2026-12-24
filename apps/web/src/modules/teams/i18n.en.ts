@@ -32,7 +32,6 @@ export const teamsMessages: MessagesShape<typeof ptBR> = {
   context: {
     title: "Context",
     description: "Memories and skills agents get along with this connection.",
-    empty: "Nothing linked yet.",
     link: "Link context",
     unlink: "Unlink {name}",
     dialogDescription: {

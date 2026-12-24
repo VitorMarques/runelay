@@ -58,8 +58,8 @@ export function SourceContextSection({ source }: SourceContextSectionProps) {
     context.mutate({ names: [name], mode: "remove", memories: [], skills: [], ...input });
 
   return (
-    <section className="flex flex-col gap-3 rounded-xl bg-card p-4 sm:p-5">
-      <div className="flex items-start gap-3">
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 className="text-sm font-semibold">{t("teams.context.title")}</h2>
           <p className="text-[12px] text-pretty text-muted-foreground">{t("teams.context.description")}</p>
@@ -70,9 +70,7 @@ export function SourceContextSection({ source }: SourceContextSectionProps) {
         </Button>
       </div>
 
-      {memories.length + skills.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{t("teams.context.empty")}</p>
-      ) : (
+      {memories.length + skills.length > 0 && (
         <ul className="flex flex-wrap gap-1.5">
           <AnimatePresence initial={false}>
             {memories.map((slug) => (

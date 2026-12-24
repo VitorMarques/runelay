@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { RouteError } from "@/components/ui/display/route-error";
 import { useT } from "@/lib/i18n";
 import { type RawSearch, searchEnum, searchString, searchValidator } from "@/lib/search-params";
-import type { ActivityCallsFilter } from "@/modules/activity/api/activity-calls.api";
+import { type ActivityCallsFilter, activityCallsQuery } from "@/modules/activity/api/activity-calls.api";
 import { ActivityFilters } from "@/modules/activity/components/activity-filters";
 import { ActivityList } from "@/modules/activity/components/activity-list";
 import { ActivityStats, STATS_RANGE_DAYS } from "@/modules/activity/components/activity-stats";
@@ -19,11 +19,14 @@ const validateSearch = searchValidator((search: RawSearch) => ({
 
 export const Route = createFileRoute("/_app/activity")({
   validateSearch,
-  loader: ({ context }) =>
-    Promise.all([
+  loaderDeps: ({ search }) => search,
+  loader: ({ context, deps }) => {
+    void context.queryClient.prefetchInfiniteQuery(activityCallsQuery(deps));
+    return Promise.all([
       context.queryClient.ensureQueryData(activitySummaryQuery(STATS_RANGE_DAYS)),
       context.queryClient.ensureQueryData(apiKeysQuery),
-    ]),
+    ]);
+  },
   pendingComponent: ActivityStatsSkeleton,
   errorComponent: RouteError,
   component: ActivityPage,
