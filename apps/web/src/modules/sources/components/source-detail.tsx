@@ -4,6 +4,7 @@ import {
   MoreHorizontalIcon,
   PencilEdit02Icon,
   RefreshIcon,
+  Settings01Icon,
   UserAdd01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -15,38 +16,35 @@ import { ConfirmPopover } from "@/components/ui/overlay/confirm-popover";
 import { DropdownMenu } from "@/components/ui/overlay/dropdown-menu";
 import { DropdownMenuItem } from "@/components/ui/overlay/dropdown-menu-item";
 import { DropdownMenuSeparator } from "@/components/ui/overlay/dropdown-menu-separator";
-import { formatDate } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { AddAccountDialog } from "@/modules/catalog/components/add-account-dialog";
 import { ConnectorIcon } from "@/modules/catalog/components/connector-icon";
-import { addSourceAccount } from "@/modules/sources/api/sources.api";
-import { KIND_LABEL, STATUS_LABEL } from "@/modules/sources/constants/source.constants";
-import { useBulkSourceActions } from "@/modules/sources/hooks/use-bulk-source-actions";
+import { addSourceAccount, type SourceToolsFilter } from "@/modules/sources/api/sources.api";
+import { STATUS_LABEL } from "@/modules/sources/constants/source.constants";
 import { useSourceActions } from "@/modules/sources/hooks/use-source-actions";
 import { isAgentLocal } from "@/modules/sources/utils/agent-local";
 import { PrivateBadge } from "@/modules/teams/components/private-badge";
-import { VisibilityRow } from "@/modules/teams/components/visibility-row";
 import { useCan } from "@/modules/teams/hooks/use-can";
-import { GoogleOAuthClientForm } from "./google-oauth-client-form";
-import { GoogleSourcePanel } from "./google-source-panel";
+import { GoogleSourceSummary } from "./google-source-summary";
 import { RenameSourceDialog } from "./rename-source-dialog";
-import { SourceCacheRow } from "./source-cache-row";
 import { SourceConnectButton } from "./source-connect-button";
-import { SourceContextSection } from "./source-context-section";
-import { SourceEditor } from "./source-editor";
+import { SourceSettingsSheet } from "./source-settings-sheet";
 import { SourceStatusDot } from "./source-status-dot";
+import { SourceTools } from "./source-tools";
 
 interface SourceDetailProps {
   source: SourceView;
   oauthError?: string;
+  filter: SourceToolsFilter;
+  onFilterChange: (next: SourceToolsFilter) => void;
 }
 
-export function SourceDetail({ source, oauthError }: SourceDetailProps) {
+export function SourceDetail({ source, oauthError, filter, onFilterChange }: SourceDetailProps) {
   const t = useT();
-  const { name, config, status, error, toolCount, enabled, connectedAt } = source;
+  const { name, config, status, error, toolCount, enabled } = source;
   const { test, remove } = useSourceActions(name);
-  const { visibility } = useBulkSourceActions();
   const navigate = useNavigate();
+  const [configuring, setConfiguring] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -65,7 +63,7 @@ export function SourceDetail({ source, oauthError }: SourceDetailProps) {
   const local = isAgentLocal(source);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <Link
         to="/connectors"
         search={{ tab: "installed" }}
@@ -81,21 +79,28 @@ export function SourceDetail({ source, oauthError }: SourceDetailProps) {
           <div className="flex min-w-0 flex-col">
             <div className="flex items-center gap-2">
               <h1 className="truncate text-lg font-semibold">{name}</h1>
-              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                {t(KIND_LABEL[config.kind])}
-              </span>
               {source.visibility === "private" && <PrivateBadge />}
             </div>
-            <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+            <p className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
               <SourceStatusDot status={status} enabled={enabled} local={local} />
-              {!enabled ? t("sources.status.paused") : local ? t("sources.status.agentLocal") : t(STATUS_LABEL[status])}{" "}
-              · {t.plural("sources.tools", toolCount)}
-              {connectedAt && <> · {t("sources.loginOn", { date: formatDate(connectedAt) })}</>}
+              <span className="truncate">
+                {!enabled ? t("sources.status.paused") : local ? t("sources.status.agentLocal") : t(STATUS_LABEL[status])}
+                {config.kind === "google" && (
+                  <>
+                    {" · "}
+                    <GoogleSourceSummary source={source} config={config} />
+                  </>
+                )}
+              </span>
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <SourceConnectButton source={source} />
+          {status !== "ok" && <SourceConnectButton source={source} />}
+          <Button size="sm" variant="glass" onClick={() => setConfiguring(true)}>
+            <HugeiconsIcon icon={Settings01Icon} strokeWidth={1.6} />
+            {t("sources.panel.settings")}
+          </Button>
           <DropdownMenu
             open={menuOpen}
             onOpenChange={setMenuOpen}
@@ -180,22 +185,8 @@ export function SourceDetail({ source, oauthError }: SourceDetailProps) {
         )
       )}
 
-      <VisibilityRow
-        area="sources"
-        value={source.visibility}
-        onChange={(next) => visibility.mutate({ names: [name], visibility: next })}
-      />
-      <SourceCacheRow source={source} />
-      <SourceContextSection source={source} />
-
-      {config.kind === "google" ? (
-        <>
-          <GoogleSourcePanel source={source} config={config} />
-          <GoogleOAuthClientForm key={source.updatedAt} source={source} />
-        </>
-      ) : (
-        <SourceEditor key={source.updatedAt} source={source} config={config} />
-      )}
+      {!local && <SourceTools source={source} filter={filter} onFilterChange={onFilterChange} />}
+      <SourceSettingsSheet source={source} open={configuring} onOpenChange={setConfiguring} />
       <RenameSourceDialog key={name} name={name} open={renaming} onOpenChange={setRenaming} />
     </div>
   );

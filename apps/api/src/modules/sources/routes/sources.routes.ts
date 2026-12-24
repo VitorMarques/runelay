@@ -6,6 +6,7 @@ import {
   detectSourceAuthSchema,
   importSourcesSchema,
   listSourcesSchema,
+  listSourceToolsSchema,
   ok,
   type Result,
   type SourceView,
@@ -30,6 +31,7 @@ import {
   testSource,
   updateSource,
 } from "@/modules/sources/services/source.service";
+import { findSourceTools } from "@/modules/sources/services/source-tools.service";
 import { redactView } from "@/modules/sources/utils/redact-config";
 import { respond } from "@/shared/http";
 import type { AppEnv } from "@/shared/types/app.types";
@@ -71,6 +73,16 @@ export const sourcesRoutes = new Hono<AppEnv>()
     const view = findSourceView({ organizationId: c.var.organizationId, name: c.req.param("name") }, c.var.viewerId);
     return respond(c, redacted(view));
   })
+  .get("/:name/tools", validate("query", listSourceToolsSchema), async (c) =>
+    respond(
+      c,
+      await findSourceTools(
+        { organizationId: c.var.organizationId, name: c.req.param("name") },
+        c.req.valid("query"),
+        c.var.viewerId,
+      ),
+    ),
+  )
   .patch("/:name", requirePermission("connections.edit"), validate("json", updateSourceSchema), async (c) =>
     respond(
       c,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { memorySlugSchema } from "../memories/memory.schema";
+import { paginationSchema } from "../pagination/pagination.schema";
 import { skillSlugSchema } from "../skills/skill.schema";
 import { visibilitySchema } from "../visibility/visibility.schema";
 
@@ -130,6 +131,13 @@ export const sourceAuthKindSchema = z.enum(["oauth", "header", "none", "unknown"
 export const detectSourceAuthSchema = z.object({ url: z.url() });
 
 export const listSourcesSchema = z.object({ status: sourceStatusSchema.optional() });
+
+export const toolAccessSchema = z.enum(["read", "write"]);
+
+export const listSourceToolsSchema = paginationSchema.extend({
+  query: z.string().trim().max(200).optional(),
+  access: toolAccessSchema.optional(),
+});
 
 export const importSourcesSchema = z.union([
   z.object({ sources: z.array(importSourceSchema).max(500) }),
