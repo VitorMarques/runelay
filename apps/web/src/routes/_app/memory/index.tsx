@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/display/skeleton";
 import { SearchField } from "@/components/ui/form/search-field";
 import { useT } from "@/lib/i18n";
 import { type RawSearch, searchBoolean, searchEnum, searchString, searchValidator } from "@/lib/search-params";
-import type { MemoryListFilter } from "@/modules/memory/api/memories.api";
+import { type MemoryListFilter, memoriesQuery } from "@/modules/memory/api/memories.api";
 import { memoryFoldersQuery } from "@/modules/memory/api/memory-folders.api";
 import { CreateMemoryDialog } from "@/modules/memory/components/create-memory-dialog";
 import { MemoryFilterPopover } from "@/modules/memory/components/memory-filter-popover";
@@ -36,14 +36,30 @@ const validateSearch = searchValidator((search: RawSearch) => ({
   folder: searchString(search.folder),
 }));
 
+type MemorySearch = ReturnType<typeof validateSearch>;
+
+const listFilterOf = ({ query = "", filter = "all", pinned, visibility, folder }: MemorySearch): MemoryListFilter => ({
+  query,
+  type: filter === "all" || filter === "pinned" ? undefined : filter,
+  pinned: filter === "pinned" || pinned || undefined,
+  visibility,
+  folder,
+});
+
 export const Route = createFileRoute("/_app/memory/")({
   validateSearch,
+  loaderDeps: ({ search }) => search,
+  loader: ({ context, deps }) => {
+    void context.queryClient.prefetchQuery(memoryFoldersQuery);
+    if (deps.view !== "graph") void context.queryClient.prefetchInfiniteQuery(memoriesQuery(listFilterOf(deps)));
+  },
   component: MemoryPage,
 });
 
 function MemoryPage() {
   const t = useT();
-  const { query = "", filter = "all", pinned, view = "list", visibility, folder } = Route.useSearch();
+  const pageSearch = Route.useSearch();
+  const { query = "", filter = "all", pinned, view = "list", visibility, folder } = pageSearch;
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: folders = [] } = useQuery(memoryFoldersQuery);
   const createFolderId = folder && folder !== MEMORY_FOLDER_NONE ? folder : null;
@@ -54,13 +70,7 @@ function MemoryPage() {
     navigate({ search: (prev) => ({ ...prev, query: value || undefined }), replace: true });
   const type = filter === "pinned" ? "all" : filter;
   const onlyPinned = filter === "pinned" || Boolean(pinned);
-  const listFilter: MemoryListFilter = {
-    query,
-    type: type === "all" ? undefined : type,
-    pinned: onlyPinned || undefined,
-    visibility,
-    folder,
-  };
+  const listFilter = listFilterOf(pageSearch);
   const title = t(MEMORY_FILTER_TITLE[type === "all" && onlyPinned ? "pinned" : type]);
 
   const actions = (

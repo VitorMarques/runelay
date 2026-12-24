@@ -7,6 +7,7 @@ import { loadDictionary } from "@/lib/i18n/dictionary";
 import { getLocale } from "@/lib/i18n/locale";
 import { queryClient } from "@/lib/query-client";
 import { startSound } from "@/lib/sound";
+import { meQuery } from "@/modules/auth/api/session.api";
 import { routeTree } from "@/routeTree.gen";
 import "slot-text/style.css";
 import "@/styles.css";
@@ -32,6 +33,7 @@ if (window.runelayDesktop?.platform === "darwin") document.documentElement.datas
 
 const root = document.getElementById("root");
 if (root) {
+  void queryClient.prefetchQuery(meQuery);
   await loadDictionary(getLocale());
   createRoot(root).render(
     <StrictMode>

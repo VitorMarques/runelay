@@ -4,6 +4,7 @@ import { RouteError } from "@/components/ui/display/route-error";
 import { SegmentedControl } from "@/components/ui/display/segmented-control";
 import { useT } from "@/lib/i18n";
 import { type RawSearch, searchEnum, searchValidator } from "@/lib/search-params";
+import { approvalsQuery } from "@/modules/approvals/api/approvals.api";
 import { ApprovalList, type ApprovalTab } from "@/modules/approvals/components/approval-list";
 import { useCan } from "@/modules/teams/hooks/use-can";
 
@@ -13,6 +14,10 @@ const validateSearch = searchValidator((search: RawSearch) => ({ tab: searchEnum
 
 export const Route = createFileRoute("/_app/approvals/")({
   validateSearch,
+  loaderDeps: ({ search }) => search,
+  loader: ({ context, deps: { tab = "pending" } }) => {
+    void context.queryClient.prefetchInfiniteQuery(approvalsQuery(tab));
+  },
   errorComponent: RouteError,
   component: ApprovalsPage,
 });

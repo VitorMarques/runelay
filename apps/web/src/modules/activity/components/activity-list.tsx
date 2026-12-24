@@ -71,7 +71,7 @@ export function ActivityList({ filter, filtered }: ActivityListProps) {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, height: 0 }}
                   transition={{ ...UI_SPRING, mass: 0.7 }}
-                  className="overflow-hidden"
+                  className="list-row-lazy overflow-hidden"
                 >
                   <ActivityRow call={call} icon={icons.get(call.source) ?? null} slowestMs={slowestMs} />
                 </m.li>

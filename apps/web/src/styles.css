@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap");
+@import "./fonts/inter.css";
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
@@ -389,6 +389,11 @@
   .animate-phone-slot:first-child {
     opacity: 1;
   }
+}
+
+@utility list-row-lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
 }
 
 @utility pressable {
