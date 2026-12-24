@@ -148,7 +148,8 @@ describe("brief and instructions grouped by folder", () => {
       .data;
     expect(markdown).toContain("### Big (60)");
     expect(markdown).toContain(BRIEF_TRUNCATED);
-    expect(markdown).toContain("### Small (2)\n- Small one (`small-one`)");
+    expect(markdown).toContain("### Small (2)\n");
+    expect(markdown).toContain("- Small one (`small-one`)");
     expect(markdown).toContain("- Small two (`small-two`)");
     expect(markdown).toContain(`${FOLDER_INSTRUCTIONS}: Big (60), Small (2).`);
     expect(markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);

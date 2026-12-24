@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.3.8
+
+### Connectors
+
+- The connector screen lists the connector's tools, with search, a read or write filter and the parameters of each one. Linked context stays on the page; account, visibility, read cache and the OAuth client moved to "Settings".
+- After signing in to a connector from the web panel, the original tab opens that connector instead of staying on the catalog. If the sign-in fails, the error stays on the screen.
+- `GET /v1/sources/:name/tools` returns the tools of a connector in pages.
+
+### Desktop
+
+- Smaller download: the macOS (Apple Silicon) installer goes from about 154 MB to about 108 MB.
+- The local server inside the app starts in about half the time.
+- Downloading an update removes the old installer first.
+
+### Speed
+
+- Searching memories and skills is faster, and so is the activity summary with a long history.
+- A connector that is down no longer slows down every use of the others: it is tried again after 30 seconds, or right away when you reconnect it.
+- The panel loads with compressed files and its own copy of the font, with no request to Google Fonts, and prepares lists when you hover their links.
+
+### Panel
+
+- Buttons have a thin edge and are slightly smaller, and the sign-in fields match the rest of the app on desktop.
+
 ## v1.3.7
 
 ### Connectors
