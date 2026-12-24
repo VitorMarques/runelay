@@ -3,3 +3,5 @@ export const toFtsQuery = (text: string, operator: "AND" | "OR"): string | null 
   if (tokens.length === 0) return null;
   return tokens.map((token) => `"${token}"*`).join(` ${operator} `);
 };
+
+export const ftsSlugMatch = (slug: string) => `slug : "${slug}"`;

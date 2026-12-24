@@ -24,13 +24,17 @@ import type { SkillContent, SkillDetailRow, SkillListRow, StoredSkillRow } from 
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
 import { SQL_NOW } from "@/shared/constants/sql.constants";
 import { quotasEnabled, withinQuota } from "@/shared/quota";
-import { toFtsQuery } from "@/shared/utils/fts-query";
+import { ftsSlugMatch, toFtsQuery } from "@/shared/utils/fts-query";
 import { pageOf } from "@/shared/utils/page";
 import { isStoredNewer } from "@/shared/utils/stored-newer";
 import { ownerFor, visibleTo } from "@/shared/utils/visibility";
 
 const syncSearch = (organizationId: string, { slug, name, description, body }: SkillContent) => {
-  db.query("DELETE FROM skills_fts WHERE organization_id = ? AND slug = ?").run(organizationId, slug);
+  db.query("DELETE FROM skills_fts WHERE skills_fts MATCH ? AND organization_id = ? AND slug = ?").run(
+    ftsSlugMatch(slug),
+    organizationId,
+    slug,
+  );
   db.query("INSERT INTO skills_fts (slug, name, description, body, organization_id) VALUES (?, ?, ?, ?, ?)").run(
     slug,
     name,
@@ -314,7 +318,11 @@ export const deleteSkillRow = (organizationId: string, slug: string, viewerId: s
         slug,
       );
       db.query("DELETE FROM skill_files WHERE organization_id = ? AND skill_slug = ?").run(organizationId, slug);
-      db.query("DELETE FROM skills_fts WHERE organization_id = ? AND slug = ?").run(organizationId, slug);
+      db.query("DELETE FROM skills_fts WHERE skills_fts MATCH ? AND organization_id = ? AND slug = ?").run(
+        ftsSlugMatch(slug),
+        organizationId,
+        slug,
+      );
       return removed.changes;
     }),
     "STORAGE_FAILED",

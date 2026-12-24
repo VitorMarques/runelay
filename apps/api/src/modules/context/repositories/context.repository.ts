@@ -28,18 +28,20 @@ const MEMORY_FOLDER_JOIN = `LEFT JOIN memory_folders f ON f.organization_id = m.
 
 const HIT_COLUMNS = "kind, slug, name, description, snippet, type, folderId, folder, updatedAt";
 
+const FTS_RANK = "bm25(4, 6, 3, 1)";
+
 const MEMORY_HITS = `SELECT 'memory' AS kind, memories_fts.slug, memories_fts.name, memories_fts.description,
     snippet(memories_fts, -1, '**', '**', '...', ${SNIPPET_TOKENS}) AS snippet, ${MEMORY_DETAILS},
-    bm25(memories_fts, 4, 6, 3, 1) AS rank
-  FROM memories_fts JOIN memories m ON m.organization_id = memories_fts.organization_id AND m.slug = memories_fts.slug
+    memories_fts.rank AS rank
+  FROM memories_fts CROSS JOIN memories m ON m.organization_id = memories_fts.organization_id AND m.slug = memories_fts.slug
   ${MEMORY_FOLDER_JOIN}
-  WHERE memories_fts MATCH ? AND memories_fts.organization_id = ? AND ${visibleTo("m")}`;
+  WHERE memories_fts MATCH ? AND memories_fts.rank MATCH '${FTS_RANK}' AND memories_fts.organization_id = ? AND ${visibleTo("m")}`;
 
 const SKILL_HITS = `SELECT 'skill' AS kind, skills_fts.slug, skills_fts.name, skills_fts.description,
     snippet(skills_fts, -1, '**', '**', '...', ${SNIPPET_TOKENS}) AS snippet,
-    NULL AS type, NULL AS folderId, NULL AS folder, s.updated_at AS updatedAt, bm25(skills_fts, 4, 6, 3, 1) AS rank
-  FROM skills_fts JOIN skills s ON s.organization_id = skills_fts.organization_id AND s.slug = skills_fts.slug
-  WHERE skills_fts MATCH ? AND skills_fts.organization_id = ? AND s.enabled = 1 AND ${visibleTo("s")}`;
+    NULL AS type, NULL AS folderId, NULL AS folder, s.updated_at AS updatedAt, skills_fts.rank AS rank
+  FROM skills_fts CROSS JOIN skills s ON s.organization_id = skills_fts.organization_id AND s.slug = skills_fts.slug
+  WHERE skills_fts MATCH ? AND skills_fts.rank MATCH '${FTS_RANK}' AND skills_fts.organization_id = ? AND s.enabled = 1 AND ${visibleTo("s")}`;
 
 const listFolderMemories = (
   organizationId: string,
@@ -80,14 +82,16 @@ export const searchContext = (
     organizationId,
     viewerId,
     ...(part === memoryHits ? memoryParams : []),
+    limit,
   ]);
+  const ranked = parts.map((part) => `SELECT * FROM (${part} ORDER BY rank LIMIT ?)`);
   return attemptSync(
     () =>
       db
         .query<ContextHitView, SQLQueryBindings[]>(
           `SELECT ${HIT_COLUMNS} FROM (
              SELECT *, ROW_NUMBER() OVER (PARTITION BY kind ORDER BY rank) AS position
-             FROM (${parts.join(" UNION ALL ")})
+             FROM (${ranked.join(" UNION ALL ")})
            ) ORDER BY position, kind LIMIT ?`,
         )
         .all(...params, limit),

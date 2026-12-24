@@ -8,12 +8,14 @@ export interface ToolCallRecord {
   durationMs: number;
 }
 
-export interface ActivityTotalsRow {
+export interface ActivityBucketRow {
+  day: string;
+  source: string;
+  tool: string;
   calls: number;
   errors: number;
-  errorRate: number;
-  changePercent: number | null;
-  averageMs: number | null;
+  durationMs: number;
+  lastUsedAt: string;
 }
 
 export interface OnboardingRow {

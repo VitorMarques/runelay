@@ -40,7 +40,7 @@ import { FOLDER_LIST_SQL, folderScope } from "@/modules/memory-folders/constants
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
 import { SQL_NOW } from "@/shared/constants/sql.constants";
 import { quotasEnabled, withinQuota } from "@/shared/quota";
-import { toFtsQuery } from "@/shared/utils/fts-query";
+import { ftsSlugMatch, toFtsQuery } from "@/shared/utils/fts-query";
 import { pageOf } from "@/shared/utils/page";
 import { isStoredNewer } from "@/shared/utils/stored-newer";
 import { ownerFor, visibleTo } from "@/shared/utils/visibility";
@@ -51,7 +51,11 @@ const syncDerived = (organizationId: string, { slug, name, description, body }: 
     "INSERT OR IGNORE INTO memory_links (organization_id, from_slug, to_slug) VALUES (?, ?, ?)",
   );
   for (const target of parseLinks(body, slug)) insertLink.run(organizationId, slug, target);
-  db.query("DELETE FROM memories_fts WHERE organization_id = ? AND slug = ?").run(organizationId, slug);
+  db.query("DELETE FROM memories_fts WHERE memories_fts MATCH ? AND organization_id = ? AND slug = ?").run(
+    ftsSlugMatch(slug),
+    organizationId,
+    slug,
+  );
   db.query("INSERT INTO memories_fts (slug, name, description, body, organization_id) VALUES (?, ?, ?, ?, ?)").run(
     slug,
     name,
@@ -311,7 +315,11 @@ export const deleteMemoryRow = (organizationId: string, slug: string, viewerId: 
       );
       db.query("DELETE FROM memory_links WHERE organization_id = ? AND from_slug = ?").run(organizationId, slug);
       db.query("DELETE FROM memory_versions WHERE organization_id = ? AND slug = ?").run(organizationId, slug);
-      db.query("DELETE FROM memories_fts WHERE organization_id = ? AND slug = ?").run(organizationId, slug);
+      db.query("DELETE FROM memories_fts WHERE memories_fts MATCH ? AND organization_id = ? AND slug = ?").run(
+        ftsSlugMatch(slug),
+        organizationId,
+        slug,
+      );
       return removed.changes;
     }),
     "STORAGE_FAILED",
