@@ -15,7 +15,8 @@ import { LOGIN_COPY } from "@/modules/auth/constants/login.constants";
 import { translateAuthError } from "@/modules/auth/utils/translate-auth-error";
 import { onboardingQuery } from "@/modules/onboarding/api/onboarding.api";
 
-const FIELD_SURFACE = "h-11 bg-card shadow-xs ring-1 ring-border/70 hover:bg-card dark:bg-card dark:hover:bg-card";
+const FIELD_SURFACE =
+  "h-11 sm:h-9 bg-card shadow-xs ring-1 ring-border/70 hover:bg-card dark:bg-card dark:hover:bg-card";
 
 interface LoginFormProps {
   mode: "signin" | "signup";
