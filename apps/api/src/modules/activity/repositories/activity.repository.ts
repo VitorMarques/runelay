@@ -79,7 +79,11 @@ const recentUsage = (rows: ActivityBucketRow[], source: string): RecentUsageView
     .map(([name, group]) => ({
       name,
       calls: sumOf(group, "calls"),
-      lastUsedAt: group.reduce((last, row) => (row.lastUsedAt > last ? row.lastUsedAt : last), ""),
+      lastUsedAt:
+        group
+          .map((row) => row.lastUsedAt)
+          .sort()
+          .at(-1) ?? "",
     }))
     .sort((a, b) => (a.lastUsedAt === b.lastUsedAt ? byName(a, b) : a.lastUsedAt < b.lastUsedAt ? 1 : -1))
     .slice(0, RANKING_LIMIT);

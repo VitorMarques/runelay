@@ -12,7 +12,9 @@
   },
   "license": "FSL-1.1-MIT",
   "private": true,
-  "engines": { "bun": "1.4.5" },
+  "engines": {
+    "bun": "1.4.5"
+  },
   "scripts": {
     "dev": "bun --filter @runelay/api --filter @runelay/web dev",
     "start": "bun --filter @runelay/api start",
