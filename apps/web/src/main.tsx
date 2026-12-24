@@ -5,6 +5,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { loadDictionary } from "@/lib/i18n/dictionary";
 import { getLocale } from "@/lib/i18n/locale";
+import { listenOAuthTabs } from "@/lib/oauth-tab";
 import { queryClient } from "@/lib/query-client";
 import { startSound } from "@/lib/sound";
 import { meQuery } from "@/modules/auth/api/session.api";
@@ -28,6 +29,9 @@ declare module "@tanstack/react-router" {
 }
 
 startSound();
+listenOAuthTabs(({ name, error }) =>
+  router.navigate({ to: "/connectors/$name", params: { name }, search: { oauth_error: error } }),
+);
 
 if (window.runelayDesktop?.platform === "darwin") document.documentElement.dataset.macWindow = "";
 
