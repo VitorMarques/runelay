@@ -100,6 +100,21 @@ test("a repeated callback after a successful login keeps the connection", async 
   expect(findSourceView(key()).data?.status).toBe("ok");
 });
 
+test("a late provider error does not undo a login that finished or is finishing", async () => {
+  const state = await startState();
+  const failure = `state=${state}&error=invalid_request&error_description=Expired`;
+  const failed = "/connectors/guarded?oauth=done&oauth_error=Expired";
+  const done = "/connectors/guarded?oauth=done";
+  expect((await callback(failure)).headers.get("location")).toBe(failed);
+  const replies = await Promise.all([callback(`state=${state}&code=${GOOD_CODE}`), callback(failure)]);
+  expect(replies.map((reply) => reply.headers.get("location"))).toEqual([done, done]);
+  expect((await callback(failure)).headers.get("location")).toBe(done);
+  const retry = await startState();
+  const refused = await callback(`state=${retry}&error=access_denied`);
+  expect(refused.headers.get("location")).toBe(`${done}&oauth_error=access_denied`);
+  await callback(`state=${retry}&code=${GOOD_CODE}`);
+});
+
 test("start explains when the provider refuses to register this server", async () => {
   const closed = startFakeMcp({ requireToken: true, rejectRegistration: true });
   await call("/v1/sources", {

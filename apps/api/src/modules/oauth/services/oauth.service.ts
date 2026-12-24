@@ -91,6 +91,17 @@ const exchangeMcpCode = async (key: SourceKey, config: McpRemoteConfig, code: st
     "OAUTH_FAILED",
   );
 
+const exchanging = new Map<string, Promise<Result<unknown>>>();
+
+const exchangeKey = ({ organizationId, name }: SourceKey) => `${organizationId}/${name}`;
+
+export const loginAlreadyCompleted = async (key: SourceKey, nonce: string): Promise<boolean> => {
+  if (!nonce) return false;
+  await exchanging.get(exchangeKey(key));
+  const oauth = findSource(key).data?.oauth;
+  return Boolean(oauth?.tokens && !oauth.login);
+};
+
 export const completeLogin = async (
   key: SourceKey,
   code: string,
@@ -103,8 +114,9 @@ export const completeLogin = async (
   const consumed = consumeLoginState(key, nonce, userId);
   if (consumed.error) return consumed;
   if (source.data.status === "ok" && source.data.oauth.tokens) return ok(null);
-  const exchanged =
-    config.kind === "google" ? await completeGoogleLogin(key, code) : await exchangeMcpCode(key, config, code);
+  const exchange = config.kind === "google" ? completeGoogleLogin(key, code) : exchangeMcpCode(key, config, code);
+  exchanging.set(exchangeKey(key), exchange);
+  const exchanged = await exchange.finally(() => exchanging.delete(exchangeKey(key)));
   updateOAuth(key, { verifier: undefined });
   if (exchanged.error) return exchanged;
   const connected = await connectSource(key);
