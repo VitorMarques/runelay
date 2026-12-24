@@ -7,7 +7,6 @@ import { VisibilityRow } from "@/modules/teams/components/visibility-row";
 import { GoogleOAuthClientForm } from "./google-oauth-client-form";
 import { SourceCacheRow } from "./source-cache-row";
 import { SourceConnectButton } from "./source-connect-button";
-import { SourceContextSection } from "./source-context-section";
 import { SourceEditor } from "./source-editor";
 
 interface SourceSettingsSheetProps {
@@ -50,7 +49,6 @@ export function SourceSettingsSheet({ source, open, onOpenChange }: SourceSettin
           onChange={(next) => visibility.mutate({ names: [name], visibility: next })}
         />
         <SourceCacheRow source={source} />
-        <SourceContextSection source={source} />
         {config.kind === "google" ? (
           <GoogleOAuthClientForm key={source.updatedAt} source={source} />
         ) : (

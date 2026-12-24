@@ -28,6 +28,7 @@ import { useCan } from "@/modules/teams/hooks/use-can";
 import { GoogleSourceSummary } from "./google-source-summary";
 import { RenameSourceDialog } from "./rename-source-dialog";
 import { SourceConnectButton } from "./source-connect-button";
+import { SourceContextSection } from "./source-context-section";
 import { SourceSettingsSheet } from "./source-settings-sheet";
 import { SourceStatusDot } from "./source-status-dot";
 import { SourceTools } from "./source-tools";
@@ -84,7 +85,11 @@ export function SourceDetail({ source, oauthError, filter, onFilterChange }: Sou
             <p className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
               <SourceStatusDot status={status} enabled={enabled} local={local} />
               <span className="truncate">
-                {!enabled ? t("sources.status.paused") : local ? t("sources.status.agentLocal") : t(STATUS_LABEL[status])}
+                {!enabled
+                  ? t("sources.status.paused")
+                  : local
+                    ? t("sources.status.agentLocal")
+                    : t(STATUS_LABEL[status])}
                 {config.kind === "google" && (
                   <>
                     {" · "}
@@ -185,6 +190,7 @@ export function SourceDetail({ source, oauthError, filter, onFilterChange }: Sou
         )
       )}
 
+      <SourceContextSection source={source} />
       {!local && <SourceTools source={source} filter={filter} onFilterChange={onFilterChange} />}
       <SourceSettingsSheet source={source} open={configuring} onOpenChange={setConfiguring} />
       <RenameSourceDialog key={name} name={name} open={renaming} onOpenChange={setRenaming} />
