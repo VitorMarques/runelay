@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Connectors
+
+- When the provider sends the browser back twice, such as after a double click on Expo's account picker, a sign-in that already worked no longer shows "Sign-in failed".
+
 ## v1.3.8
 
 ### Connectors
