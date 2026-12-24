@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Connectors
+
+- Tools of a remote or local MCP server that answer outside their own output schema, such as Google Search Console, return the data instead of failing with "Structured content does not match the tool's output schema".
+
 ## v1.3.9
 
 ### Connectors

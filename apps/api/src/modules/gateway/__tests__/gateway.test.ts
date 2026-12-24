@@ -105,10 +105,10 @@ describe("gateway route", () => {
     const [tool, writer] = tools;
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(writer?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
-    expect(writer?.description).toContain("- remote: connected account, 8 tools");
+    expect(writer?.description).toContain("- remote: connected account, 9 tools");
     expect(tool?.description).toContain("- runelay: ");
     expect(tool?.description).toContain("- codemode: ");
-    expect(tool?.description).toContain("- remote: connected account, 8 tools");
+    expect(tool?.description).toContain("- remote: connected account, 9 tools");
     expect(tool?.description).toContain("- shop: connected account");
     expect(tool?.description).toContain("declare const runelay: {");
     expect(tool?.description).toContain("declare const codemode: {");
@@ -169,7 +169,7 @@ describe("search_tools", () => {
 
   test("lists every tool with summaries when the query is empty", async () => {
     const tools = (await callGateway("search_tools")).json() as { name: string; inputSchema?: unknown }[];
-    expect(tools).toHaveLength(6 + OPENAPI_BULK_COUNT + 8);
+    expect(tools).toHaveLength(6 + OPENAPI_BULK_COUNT + 9);
     expect(tools.every((tool) => tool.inputSchema === undefined)).toBe(true);
   });
 

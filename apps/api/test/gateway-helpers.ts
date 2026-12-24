@@ -24,12 +24,19 @@ const UPSTREAM_PAGES: Tool[][] = [
     { name: "plain", description: "Returns plain text", inputSchema: objectSchema },
     { name: "multi", description: "Returns two text parts", inputSchema: objectSchema },
     { name: "throws", inputSchema: objectSchema },
+    {
+      name: "off_schema",
+      description: "Breaks its own output schema",
+      inputSchema: objectSchema,
+      outputSchema: { type: "object", properties: { level: { type: "string", enum: ["OWNER"] } } },
+    },
   ],
 ];
 
 const UPSTREAM_RESULTS: Record<string, (args: Record<string, unknown>) => CallToolResult> = {
   echo: (args) => ({ content: [{ type: "text", text: JSON.stringify(args) }] }),
   structured: () => ({ content: [{ type: "text", text: "ignored" }], structuredContent: { value: 1 } }),
+  off_schema: () => ({ content: [{ type: "text", text: "ignored" }], structuredContent: { level: "owner" } }),
   failing: () => ({ content: [{ type: "text", text: "upstream exploded" }], isError: true }),
   failing_silent: () => ({ content: [], isError: true }),
   image: () => ({ content: [{ type: "image", data: "aGk=", mimeType: "image/png" }] }),

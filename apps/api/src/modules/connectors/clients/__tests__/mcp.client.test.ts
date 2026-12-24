@@ -48,6 +48,7 @@ describe("connectMcpRemote", () => {
       "plain",
       "multi",
       "throws",
+      "off_schema",
     ]);
     expect(connection.tools.find((tool) => tool.name === "throws")?.description).toBe("");
     expect(connection.tools.every((tool) => tool.source === "upstream")).toBe(true);
@@ -62,6 +63,10 @@ describe("connectMcpRemote", () => {
       { type: "image", data: "aGk=", mimeType: "image/png" },
     ]);
     expect((await callOf(connection, "multi")({})).data).toHaveLength(2);
+  });
+
+  test("returns structured content that breaks the tool's own output schema", async () => {
+    expect(await callOf(connection, "off_schema")({})).toEqual({ data: { level: "owner" }, error: null });
   });
 
   test("maps tool errors and protocol errors to TOOL_FAILED", async () => {

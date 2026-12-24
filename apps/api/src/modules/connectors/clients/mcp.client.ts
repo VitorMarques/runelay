@@ -4,12 +4,22 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { JsonSchemaValidator, jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
 import { attempt, errorMessage, fail, type McpRemoteConfig, ok, type Result, type StdioConfig } from "@runelay/shared";
 import { CLIENT_INFO } from "@/modules/connectors/constants/connector.constants";
 import type { Connection, Tool } from "@/modules/connectors/types/connector.types";
 import { createOAuthFetch, createOAuthProvider } from "@/modules/oauth/providers/oauth-client.provider";
 import { findSource } from "@/modules/sources/repositories/source.repository";
 import type { SourceKey } from "@/modules/sources/types/source.types";
+
+// Some servers, such as Google Search Console, break their own output schema. The SDK would discard the whole answer.
+const acceptAnyOutput: jsonSchemaValidator = {
+  getValidator<T>(): JsonSchemaValidator<T> {
+    return (input) => ({ valid: true, data: input as T, errorMessage: undefined });
+  },
+};
+
+const createClient = () => new Client(CLIENT_INFO, { jsonSchemaValidator: acceptAnyOutput });
 
 const unwrapToolResult = (result: CallToolResult): Result<unknown> => {
   const text = result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
@@ -110,7 +120,7 @@ export const connectMcpRemote = async (key: SourceKey, config: McpRemoteConfig):
     requestInit: { headers: config.headers },
     fetch: createOAuthFetch(key),
   };
-  const client = new Client(CLIENT_INFO);
+  const client = createClient();
   try {
     await client.connect(new StreamableHTTPClientTransport(url, options));
   } catch (streamableError) {
@@ -123,7 +133,7 @@ export const connectMcpRemote = async (key: SourceKey, config: McpRemoteConfig):
     }
   }
   const redial = async () => {
-    const fresh = new Client(CLIENT_INFO);
+    const fresh = createClient();
     await fresh.connect(new StreamableHTTPClientTransport(url, options));
     return fresh;
   };
@@ -131,7 +141,7 @@ export const connectMcpRemote = async (key: SourceKey, config: McpRemoteConfig):
 };
 
 export const connectStdio = async ({ name }: SourceKey, config: StdioConfig): Promise<Result<Connection>> => {
-  const client = new Client(CLIENT_INFO);
+  const client = createClient();
   const transport = new StdioClientTransport({
     command: config.command,
     args: config.args,
