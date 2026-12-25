@@ -106,6 +106,14 @@ describe("search_context by folder", () => {
     ]);
   });
 
+  test("lists a parent folder with its subfolders, pinned first, without another organization's folder", async () => {
+    const parent = searchContext(owner.organizationId, { query: "*", folder: ops.id, limit: 10 });
+    expect(parent.data?.[0]?.slug).toBe("golden-ops");
+    expect(parent.data?.map((hit) => hit.slug).sort()).toEqual(["friday-deploy", "golden-ops", "ops-runbook"]);
+    const other = await createAccount("Other Folder Context");
+    expect(searchContext(other.organizationId, { query: "*", folder: ops.id, limit: 10 }).error).not.toBeNull();
+  });
+
   test("returns nothing for skills in a folder and errors for an unknown folder", async () => {
     expect(
       searchContext(owner.organizationId, { query: "garnet", kind: "skill", folder: "Ops", limit: 5 }).data,

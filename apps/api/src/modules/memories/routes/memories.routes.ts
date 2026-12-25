@@ -9,6 +9,7 @@ import {
   updateMemorySchema,
 } from "@runelay/shared";
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import { requireOrganization } from "@/modules/auth/middlewares/authenticate";
 import { MEMORY_PIN_API_KEY_MESSAGE } from "@/modules/memories/constants/memory.constants";
 import {
@@ -43,10 +44,10 @@ export const memoriesRoutes = new Hono<AppEnv>()
     if (allowed.error) return respond(c, allowed);
     return respond(c, createMemory(c.var.organizationId, input, null, c.var.viewerId), 201);
   })
-  .get("/health", validate("query", activityRangeSchema), (c) =>
+  .get("/health", validate("query", activityRangeSchema), compress(), (c) =>
     respond(c, describeMemoryHealth(c.var.organizationId, c.req.valid("query").days, c.var.viewerId)),
   )
-  .get("/graph", (c) => respond(c, describeMemoryGraph(c.var.organizationId, c.var.viewerId)))
+  .get("/graph", compress(), (c) => respond(c, describeMemoryGraph(c.var.organizationId, c.var.viewerId)))
   .post("/bulk/folder", requirePermission("memories.write"), validate("json", bulkMemoryFolderSchema), (c) =>
     respond(c, moveMemories(c.var.organizationId, c.req.valid("json"), c.var.viewerId, c.var.authMethod)),
   )

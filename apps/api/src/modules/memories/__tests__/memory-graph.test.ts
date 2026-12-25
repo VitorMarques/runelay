@@ -75,3 +75,47 @@ describe("memory graph route", () => {
     expect(describeGraph(owner.organizationId).error?.code).toBe("STORAGE_FAILED");
   });
 });
+
+describe("memory graph and health compression", () => {
+  const paths = ["/v1/memories/graph", "/v1/memories/health?days=30"];
+  const gzip = { "accept-encoding": "gzip" };
+
+  test.each(paths)("%s answers the same body with and without gzip", async (path) => {
+    const plain = await call(path, { cookie: owner.cookie });
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(plain.headers.get("vary")).toBe("Accept-Encoding");
+    const zipped = await call(path, { cookie: owner.cookie, headers: gzip });
+    expect(zipped.status).toBe(200);
+    expect(zipped.headers.get("content-encoding")).toBe("gzip");
+    expect(new TextDecoder().decode(Bun.gunzipSync(await zipped.arrayBuffer()))).toBe(await plain.text());
+    const refused = await call(path, { cookie: owner.cookie, headers: { "accept-encoding": "gzip;q=0" } });
+    expect(refused.headers.get("content-encoding")).toBeNull();
+    const head = await call(path, { method: "HEAD", cookie: owner.cookie, headers: gzip });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+  });
+
+  test("keeps request errors and every other route uncompressed", async () => {
+    for (const path of paths) {
+      const anonymous = await call(path, { headers: gzip });
+      expect(anonymous.status).toBe(401);
+      expect(anonymous.headers.get("content-encoding")).toBeNull();
+    }
+    const invalid = await call("/v1/memories/health?days=x", { cookie: owner.cookie, headers: gzip });
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.get("content-encoding")).toBeNull();
+    for (const path of [
+      "/memories",
+      "/memories/hub",
+      "/api-keys",
+      "/secrets",
+      "/sources",
+      "/me",
+      "/auth/get-session",
+    ]) {
+      const response = await call(`/v1${path}`, { cookie: owner.cookie, headers: gzip });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-encoding")).toBeNull();
+    }
+  });
+});
