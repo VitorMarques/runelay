@@ -476,6 +476,28 @@ export const updateMemoriesOwner = (
     "STORAGE_FAILED",
   );
 
+export const findMissingImportFolder = (
+  organizationId: string,
+  memories: ImportedMemoryInput[],
+): Result<string | null> => {
+  const filed = memories.flatMap(({ slug, folderId }) => (folderId ? [{ slug, folderId }] : []));
+  if (filed.length === 0) return ok(null);
+  return attemptSync(
+    () =>
+      db
+        .query<{ folderId: string }, [string, string]>(
+          `SELECT i.value ->> 'folderId' AS folderId FROM json_each(?1) i
+           WHERE NOT EXISTS (SELECT 1 FROM memories m
+               WHERE m.organization_id = ?2 AND m.slug = i.value ->> 'slug')
+             AND NOT EXISTS (SELECT 1 FROM memory_folders f
+               WHERE f.organization_id = ?2 AND f.id = i.value ->> 'folderId')
+           LIMIT 1`,
+        )
+        .get(JSON.stringify(filed), organizationId)?.folderId ?? null,
+    "STORAGE_FAILED",
+  );
+};
+
 export const upsertMemories = (
   organizationId: string,
   memories: ImportedMemoryInput[],
@@ -494,7 +516,8 @@ export const upsertMemories = (
          WHERE organization_id = ? AND slug = ? AND (name <> ? OR description <> ? OR body <> ?)`,
       );
       const upsert = db.query(
-        `INSERT INTO memories (organization_id, slug, name, description, type, body, pinned) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO memories (organization_id, slug, name, description, type, body, pinned, owner_user_id, folder_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(organization_id, slug) DO UPDATE SET
            name = excluded.name, description = excluded.description, type = excluded.type, body = excluded.body,
            pinned = excluded.pinned, updated_at = ${SQL_NOW}`,
@@ -512,7 +535,8 @@ export const upsertMemories = (
           unchanged.push(memory.slug);
           continue;
         }
-        if (isStoredNewer(current?.updatedAt, memory.updatedAt)) {
+        const exposesPrivate = memory.visibility === "private" && current?.ownerId === null;
+        if (exposesPrivate || isStoredNewer(current?.updatedAt, memory.updatedAt)) {
           skipped.push(memory.slug);
           continue;
         }
@@ -526,6 +550,8 @@ export const upsertMemories = (
           memory.type,
           memory.body,
           memory.pinned ? 1 : 0,
+          ownerFor(memory.visibility, viewerId) ?? null,
+          memory.folderId ?? null,
         );
         syncDerived(organizationId, memory);
       }

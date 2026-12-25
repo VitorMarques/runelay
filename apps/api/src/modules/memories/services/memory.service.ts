@@ -27,6 +27,7 @@ import {
 import {
   deleteMemoryRows,
   findMemory,
+  findMissingImportFolder,
   insertMemory,
   memoryExists,
   memoryQuota,
@@ -45,7 +46,7 @@ import type {
 import { ensureMemoryFolder, resolveMemoryFolder } from "@/modules/memory-folders/services/memory-folder.service";
 import { can, ensurePermission } from "@/modules/organizations/services/permission.service";
 import { importSizeQuota } from "@/shared/quota";
-import { allowPrivatize, canPrivatizeShared, ownerFor } from "@/shared/utils/visibility";
+import { allowPrivateImport, allowPrivatize, canPrivatizeShared, ownerFor } from "@/shared/utils/visibility";
 
 export {
   deleteMemoryRow as deleteMemory,
@@ -241,6 +242,12 @@ export const importMemories = (
 ) => {
   const size = importSizeQuota(memories.length);
   if (size.error) return size;
+  const allowed = allowPrivateImport(memories, viewerId);
+  if (allowed.error) return allowed;
+  const missingFolder = findMissingImportFolder(organizationId, memories);
+  if (missingFolder.error) return missingFolder;
+  const folder = ensureMemoryFolder(organizationId, missingFolder.data);
+  if (folder.error) return folder;
   const quota = memoryQuota(
     organizationId,
     memories.map(({ slug }) => slug),
