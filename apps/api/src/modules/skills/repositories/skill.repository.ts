@@ -19,6 +19,7 @@ import {
 } from "@runelay/shared";
 import { env } from "@/config/env";
 import { db } from "@/db/connection";
+import { releasePrivateCalls } from "@/modules/activity/repositories/activity.repository";
 import { SKILL_LIST_COLUMNS } from "@/modules/skills/constants/skill.constants";
 import type { SkillContent, SkillDetailRow, SkillListRow, StoredSkillRow } from "@/modules/skills/types/skill.types";
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
@@ -296,6 +297,7 @@ export const updateSkillRow = (
           viewerId,
         );
       if (!updated) return false;
+      if (owner === null) releasePrivateCalls(organizationId, "skills", [slug], viewerId);
       if (input.files) replaceFiles(organizationId, slug, input.files);
       syncSearch(organizationId, updated);
       return true;

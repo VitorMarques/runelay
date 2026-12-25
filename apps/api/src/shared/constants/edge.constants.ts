@@ -25,13 +25,20 @@ export const SIGN_IN_PATH = "/v1/auth/sign-in/email";
 export const CREDENTIAL_PATH =
   /^\/v1\/auth\/(sign-in\/|sign-up\/|change-password|change-email|reset-password|forget-password|request-password-reset)/;
 
-export const PUBLIC_PATH_PREFIXES = [AUTH_PATH_PREFIX, "/v1/setup", "/v1/cli/auth", "/v1/google/files/"] as const;
+export const PUBLIC_PATH_PREFIXES = [
+  AUTH_PATH_PREFIX,
+  "/v1/setup",
+  "/v1/cli/auth",
+  "/v1/invitations/",
+  "/v1/google/files/",
+] as const;
 
 export const LARGE_BODY_PATH = /^\/v1\/(memories\/import|sources\/import|skills)(\/|$)/;
 
 export const REDACTED_SEGMENT = ":redacted";
 
 export const SECRET_PATHS = [
+  /^(\/v1\/invitations\/)[^/]+/,
   /^(\/v1\/google\/files\/)[^/]+/,
   /^(\/v1\/cli\/auth\/requests\/)[^/]+/,
   /^(\/v1\/cli\/auth\/)(?!approve$|requests\/)[^/]+/,

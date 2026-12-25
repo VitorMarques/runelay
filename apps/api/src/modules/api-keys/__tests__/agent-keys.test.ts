@@ -1,6 +1,7 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import { type AgentApiKeyView, ok } from "@runelay/shared";
 import { db } from "@/db/connection";
+import { recordAgentOutput } from "@/modules/activity/repositories/usage.repository";
 import * as apiKeyRepository from "@/modules/api-keys/repositories/api-key.repository";
 import { findApiKeyIdsByName, findOrganizationOwner } from "@/modules/api-keys/repositories/api-key.repository";
 import { createApiKey as createExpiringKey, issueAgentApiKey } from "@/modules/api-keys/services/api-key.service";
@@ -50,6 +51,40 @@ test("issuing the same name again rotates the key and revokes the old one", asyn
   expect((await call("/v1/cli/status", { bearer: first.key })).status).toBe(401);
   expect((await call("/v1/cli/status", { bearer: second.key })).status).toBe(200);
   expect(findApiKeyIdsByName(account.organizationId, account.userId, "Codex · laptop").data).toEqual([second.id]);
+});
+
+test("rotating a key keeps the usage of the agent together", async () => {
+  const name = "Windsurf · laptop";
+  const { organizationId, userId } = account;
+  const first = (await body<AgentApiKeyView>(await issue(name))).data;
+  const insert = db.query(
+    "INSERT INTO tool_calls (organization_id, api_key_id, source, tool, ok, duration_ms) VALUES (?, ?, 'linear', 'search', 1, 1)",
+  );
+  insert.run(organizationId, first.id);
+  recordAgentOutput({ organizationId, apiKeyId: first.id, userId, chars: 10 });
+  const otherDay = db.query(
+    "INSERT INTO agent_output_usage (organization_id, day, api_key_id, user_id, responses, chars) VALUES (?, '2000-01-01', ?, ?, ?, ?)",
+  );
+  otherDay.run(organizationId, first.id, userId, 1, 5);
+  const second = (await body<AgentApiKeyView>(await issue(name))).data;
+  const total = (table: string, id: string) =>
+    db.query<{ total: number }, [string]>(`SELECT COUNT(*) AS total FROM ${table} WHERE api_key_id = ?`).get(id)?.total;
+  for (const [table, rows] of [
+    ["tool_calls", 1],
+    ["agent_output_usage", 2],
+  ] as const) {
+    expect(total(table, first.id)).toBe(0);
+    expect(total(table, second.id)).toBe(rows);
+  }
+  otherDay.run(organizationId, first.id, userId, 2, 7);
+  expect(apiKeyRepository.replaceApiKeyRows(organizationId, [first.id], second.id).error).toBeNull();
+  expect(
+    db
+      .query<{ responses: number; chars: number }, [string]>(
+        "SELECT responses, chars FROM agent_output_usage WHERE api_key_id = ? AND day = '2000-01-01'",
+      )
+      .get(second.id),
+  ).toEqual({ responses: 3, chars: 12 });
 });
 
 test("an agent key can rotate itself", async () => {

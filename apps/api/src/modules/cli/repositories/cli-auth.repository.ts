@@ -9,6 +9,7 @@ import {
 } from "@runelay/shared";
 import { db } from "@/db/connection";
 import type { ConsumedCliAuthRow, NewCliAuthRequest } from "@/modules/cli/types/cli-auth.types";
+import { memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
 import { SQL_NOW } from "@/shared/constants/sql.constants";
 
 export const insertCliAuthRequest = ({
@@ -101,18 +102,18 @@ export const consumeApprovedCliAuth = (pollTokenHash: string): Result<ConsumedCl
     "STORAGE_FAILED",
   );
 
-export const findCliStatus = (organizationId: string): Result<CliStatusView> => {
+export const findCliStatus = (organizationId: string, viewerId: string | null = null): Result<CliStatusView> => {
   const row = attemptSync(
     () =>
       db
-        .query<CliStatusView, [string, string, string, string]>(
+        .query<CliStatusView, (string | null)[]>(
           `SELECT o.id AS organizationId, o.name AS organizationName,
              (SELECT COUNT(*) FROM sources WHERE organization_id = ?) AS sources,
-             (SELECT COUNT(*) FROM memories WHERE organization_id = ?) AS memories,
+             (SELECT COUNT(*) FROM memories WHERE organization_id = ? AND ${memoryVisibleTo("memories")}) AS memories,
              (SELECT COUNT(*) FROM skills WHERE organization_id = ?) AS skills
            FROM organization o WHERE o.id = ?`,
         )
-        .get(organizationId, organizationId, organizationId, organizationId),
+        .get(organizationId, organizationId, viewerId, organizationId, organizationId),
     "STORAGE_FAILED",
   );
   if (row.error) return row;
