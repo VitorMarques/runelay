@@ -28,6 +28,7 @@ import {
 } from "@/modules/memory-folders/constants/memory-folder.constants";
 import { ROLE_FOLDER_ESCALATION_MESSAGE } from "@/modules/organizations/constants/role.constants";
 import { upsertSource } from "@/modules/sources/repositories/source.repository";
+import { withQueryFaultAsync } from "../../../../test/db-fault-helpers";
 import { connectGateway, textOf } from "../../../../test/gateway-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { withEnv } from "../../../../test/sources-helpers";
@@ -522,6 +523,29 @@ describe("changing the access", () => {
     expect((await restrict(as(owner), "missing", null)).error?.code).toBe("MEMORY_FOLDER_NOT_FOUND");
   });
 
+  test("refuses a role of another organization and a missing one next to valid ones", async () => {
+    const stranger = await signUp("Folder Stranger");
+    const { data: foreign } = await createRole(stranger, "Foreign", ["folders.manage"]);
+    for (const roleIds of [[foreign.id], [insiderRole, foreign.id], ["member", insiderRole, "role_missing"]]) {
+      const refused = await restrict(as(owner), open.id, roleIds);
+      expect(refused.error).toMatchObject({ code: "INVALID_INPUT", message: FOLDER_ACCESS_ROLES_MESSAGE });
+    }
+  });
+
+  test("looks up only custom roles and reports a storage failure", async () => {
+    const folder = await makeFolder("Lookup");
+    const isRoleLookup = (sql: string) => /FROM organization_roles\s+WHERE/.test(sql);
+    const choose = (roleIds: string[]) =>
+      withQueryFaultAsync(isRoleLookup, () => restrict(as(owner), folder.id, roleIds));
+    expect((await choose(["member", "viewer"])).data.roleIds).toEqual(["member", "viewer"]);
+    expect((await choose([])).data.roleIds).toEqual([]);
+    expect((await choose(["admin", insiderRole])).error?.code).toBe("INVALID_INPUT");
+    expect((await choose([insiderRole])).error?.code).toBe("STORAGE_FAILED");
+    const repeated = await restrict(as(owner), folder.id, [insiderRole, insiderRole, "member"]);
+    expect(repeated.data.roleIds).toEqual([insiderRole, "member"]);
+    await restrict(as(owner), folder.id, null);
+  });
+
   test("member and viewer can be chosen", async () => {
     const shared = await makeFolder("Readers");
     expect((await restrict(as(admin), shared.id, ["viewer", "viewer"])).data.roleIds).toEqual(["viewer"]);
@@ -539,6 +563,7 @@ describe("changing the access", () => {
     const { data: role } = await createRole(owner, "Role Manager", ["roles.manage", "folders.manage"]);
     const manager = await joinTeam(owner, "Folder Manager", role.id);
     expect((await restrict(as(manager), open.id, ["member"])).error?.message).toBe(FOLDER_ACCESS_OWN_ROLE_MESSAGE);
+    expect((await restrict(as(manager), open.id, [])).error?.message).toBe(FOLDER_ACCESS_OWN_ROLE_MESSAGE);
     expect((await restrict(as(manager), vault.id, [role.id])).status).toBe(404);
     expect((await restrict(as(manager), open.id, [role.id, "member"])).status).toBe(200);
     expect((await restrict(as(manager), open.id, null)).data.roleIds).toBeNull();
