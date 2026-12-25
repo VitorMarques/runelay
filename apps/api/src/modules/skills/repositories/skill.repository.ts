@@ -30,12 +30,14 @@ import { pageOf } from "@/shared/utils/page";
 import { isStoredNewer } from "@/shared/utils/stored-newer";
 import { ownerFor, visibleTo } from "@/shared/utils/visibility";
 
-const syncSearch = (organizationId: string, { slug, name, description, body }: SkillContent) => {
-  db.query("DELETE FROM skills_fts WHERE skills_fts MATCH ? AND organization_id = ? AND slug = ?").run(
-    ftsSlugMatch(slug),
-    organizationId,
-    slug,
-  );
+const syncSearch = (organizationId: string, { slug, name, description, body }: SkillContent, alreadyStored = true) => {
+  if (alreadyStored) {
+    db.query("DELETE FROM skills_fts WHERE skills_fts MATCH ? AND organization_id = ? AND slug = ?").run(
+      ftsSlugMatch(slug),
+      organizationId,
+      slug,
+    );
+  }
   db.query("INSERT INTO skills_fts (slug, name, description, body, organization_id) VALUES (?, ?, ?, ?, ?)").run(
     slug,
     name,
@@ -255,7 +257,7 @@ export const insertSkill = (
         .run(organizationId, input.slug, input.name, input.description, input.body, input.enabled ? 1 : 0, ownerId);
       if (!inserted.changes) return false;
       replaceFiles(organizationId, input.slug, input.files);
-      syncSearch(organizationId, input);
+      syncSearch(organizationId, input, false);
       return true;
     }),
     "STORAGE_FAILED",
@@ -384,7 +386,7 @@ export const upsertSkills = (
           ownerFor(skill.visibility, viewerId) ?? null,
         );
         replaceFiles(organizationId, skill.slug, skill.files);
-        syncSearch(organizationId, skill);
+        syncSearch(organizationId, skill, current !== null);
       }
       const written = skills.length - skipped.length - unchanged.length;
       return { imported: written + unchanged.length, written, skipped, unchanged };
