@@ -34,6 +34,30 @@ export const readKeyStatus = async (url, apiKey, { timeoutMs, fetch: request = f
   }
 };
 
+export const createAgentKeyChecks = ({ findConnection, keyStatus, runReport, errors }) => {
+  const check = async () => {
+    const connection = findConnection();
+    if (!connection) return { connection: null, malformed: false };
+    const { status } = await keyStatus(connection.url, connection.apiKey);
+    return { connection: status === "invalid" ? null : connection, malformed: status === "malformed" };
+  };
+  return {
+    readiness: async () => {
+      const { connection, malformed } = await check();
+      if (malformed) throw new Error(errors.unreachable);
+      return { ready: Boolean(connection) };
+    },
+    doctor: async () => {
+      const { connection, malformed } = await check();
+      if (!connection) return { error: errors.missingKey, code: "missing_key", agents: [], checks: [] };
+      if (malformed) {
+        return { error: errors.unreachable, code: "unreachable", errorCode: "CONNECTION_FAILED", agents: [], checks: [] };
+      }
+      return { ...(await runReport(connection)), code: null };
+    },
+  };
+};
+
 export const organizationChanged = (current, next) => {
   if (next?.status !== "valid") return false;
   if (current?.status === "malformed") return true;

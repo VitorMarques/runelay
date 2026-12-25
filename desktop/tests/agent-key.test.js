@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   canStoreKey,
+  createAgentKeyChecks,
   createConfirmGate,
   keyApproval,
   organizationChanged,
@@ -76,6 +77,56 @@ test("a stored key that cannot be identified still asks before the switch", () =
   expect(canStoreKey(approval)).toBe(false);
   expect(organizationChanged(valid("Acme"), malformed)).toBe(false);
   expect(organizationChanged({ status: "unreachable", organization: null }, valid("Acme"))).toBe(false);
+});
+
+const agentChecks = (respond, connection = { url: "https://app.runelay.com", apiKey: "stored" }) => {
+  const reports = [];
+  const checks = createAgentKeyChecks({
+    findConnection: () => connection,
+    keyStatus: (url, apiKey) => readKeyStatus(url, apiKey, { timeoutMs: 1000, fetch: async () => respond() }),
+    runReport: async (target) => {
+      reports.push(target);
+      return { error: null, agents: ["claude"], checks: ["key"] };
+    },
+    errors: { missingKey: "missing", unreachable: "unreachable" },
+  });
+  return { checks, reports, connection };
+};
+
+test("a malformed answer is neither ready, nor a missing key, nor a valid diagnosis", async () => {
+  const { checks, reports, connection } = agentChecks(() => new Response("<!doctype html>"));
+  await expect(checks.readiness()).rejects.toThrow("unreachable");
+  expect(await checks.doctor()).toEqual({
+    error: "unreachable",
+    code: "unreachable",
+    errorCode: "CONNECTION_FAILED",
+    agents: [],
+    checks: [],
+  });
+  expect(reports).toEqual([]);
+  expect(connection.apiKey).toBe("stored");
+});
+
+test.each([
+  ["a valid answer", () => envelope({ organizationId: "org_1", organizationName: "Acme" })],
+  ["a server error", () => new Response("bad gateway", { status: 502 })],
+  ["no network", () => Promise.reject(new Error("network"))],
+])("%s keeps the stored key ready and runs the diagnosis", async (_label, respond) => {
+  const { checks, reports, connection } = agentChecks(respond);
+  expect(await checks.readiness()).toEqual({ ready: true });
+  expect(await checks.doctor()).toEqual({ error: null, code: null, agents: ["claude"], checks: ["key"] });
+  expect(reports).toEqual([connection]);
+});
+
+test.each([
+  ["401", () => new Response("nope", { status: 401 }), undefined],
+  ["403", () => new Response("nope", { status: 403 }), undefined],
+  ["no stored key", () => envelope({ organizationName: "Acme" }), null],
+])("%s asks for a new key", async (_label, respond, connection) => {
+  const { checks, reports } = agentChecks(respond, connection);
+  expect(await checks.readiness()).toEqual({ ready: false });
+  expect(await checks.doctor()).toEqual({ error: "missing", code: "missing_key", agents: [], checks: [] });
+  expect(reports).toEqual([]);
 });
 
 test("organization labels drop control characters and stay short", () => {
