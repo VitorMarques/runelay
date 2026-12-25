@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 
 const DEBOUNCE_MS = 5_000;
 const RETRY_MS = 60_000;
@@ -175,7 +175,7 @@ const watchFolders = (root, onChange, log) => {
       if (event !== "rename" || !name || SKIPPED_DIRECTORIES.has(name)) return;
       const path = join(folder, name);
       unwatchTree(path);
-      watchTree(path, skill ?? name);
+      watchQueue([{ folder: path, skill: skill ?? name, topLevel: !skill }]);
     });
     watcher.on("error", (error) => log(`skills: erro ao observar ${folder}: ${error.message}`));
     watchers.set(folder, watcher);
@@ -185,12 +185,12 @@ const watchFolders = (root, onChange, log) => {
     readdirSync(folder, { withFileTypes: true })
       .filter(({ name }) => !isHidden(name) && !SKIPPED_DIRECTORIES.has(name))
       .filter((entry) => entry.isDirectory())
-      .map(({ name }) => ({ folder: join(folder, name), skill: skill ?? name }));
+      .map(({ name }) => ({ folder: join(folder, name), skill: skill ?? name, topLevel: !skill }));
 
   const watchQueue = (queue) => {
-    for (const { folder, skill } of queue) {
+    for (const { folder, skill, topLevel } of queue) {
       if (watchers.has(folder)) continue;
-      if (watchers.size >= WATCHED_FOLDERS_MAX && dirname(folder) !== root) {
+      if (watchers.size >= WATCHED_FOLDERS_MAX && !topLevel) {
         reportLimit(`limite de ${WATCHED_FOLDERS_MAX} pastas`);
         continue;
       }
@@ -204,9 +204,7 @@ const watchFolders = (root, onChange, log) => {
     }
   };
 
-  const watchTree = (folder, skill) => watchQueue([{ folder, skill }]);
-
-  watchFolder(root);
+    watchFolder(root);
   watchQueue(subfolders(root));
   return {
     close: () => {
@@ -217,7 +215,7 @@ const watchFolders = (root, onChange, log) => {
 };
 
 export const watchDirectory = (directory, onChange, log) => {
-  if (process.platform === "linux") return watchFolders(resolve(directory), onChange, log);
+  if (process.platform === "linux") return watchFolders(directory, onChange, log);
   const watcher = watch(directory, { recursive: true }, (_event, file) => {
     const segments = file && visibleSegments(file);
     if (segments?.length) onChange(segments[0]);

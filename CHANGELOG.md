@@ -4,8 +4,8 @@
 
 ### Desktop
 
-- "Switch server" shows the servers you already saved. They were listed but stayed hidden.
 - On Linux, skill sync notices changes in nested folders, including folders created or renamed while the app is open.
+- "Switch server" shows the servers you already saved. They were listed but stayed hidden.
 
 ### Teams
 
