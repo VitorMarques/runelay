@@ -16,8 +16,8 @@
 
 ### Connectors
 
-- Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
 - Searching tools waits at most 5 seconds for a connector that is still opening. It keeps opening in the background and shows up in a later search, so one stuck connector no longer holds the others for a minute or more. Opening a remote or local MCP connector now gives up after 2 minutes.
+- Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
 
 ### Activity
 

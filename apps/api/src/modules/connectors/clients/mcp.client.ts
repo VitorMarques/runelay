@@ -101,23 +101,20 @@ export const loadConnection = async (
     return { tools, close };
   }, "CONNECTION_FAILED");
 
-const connectLimit = (client: Client) => {
-  const deadline = performance.now() + CONNECT_TIMEOUT_MS;
-  return async <T>(step: Promise<T>): Promise<T> => {
-    const expired = Promise.withResolvers<never>();
-    const timer = setTimeout(
-      () => {
-        expired.reject(new Error("A conexão demorou demais para abrir."));
-        void client.close().catch(() => {});
-      },
-      Math.max(0, deadline - performance.now()),
-    );
-    try {
-      return await Promise.race([step, expired.promise]);
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+const withinDeadline = async <T>(client: Client, deadline: number, step: Promise<T>): Promise<T> => {
+  const expired = Promise.withResolvers<never>();
+  const timer = setTimeout(
+    () => {
+      expired.reject(new Error("A conexão demorou demais para abrir."));
+      void client.close().catch(() => {});
+    },
+    Math.max(0, deadline - performance.now()),
+  );
+  try {
+    return await Promise.race([step, expired.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 const connectFailed = (error: unknown) => fail("CONNECTION_FAILED", errorMessage(error));
@@ -125,6 +122,7 @@ const connectFailed = (error: unknown) => fail("CONNECTION_FAILED", errorMessage
 export const connectMcpRemote = async (key: SourceKey, config: McpRemoteConfig): Promise<Result<Connection>> => {
   const oauth = findSource(key).data?.oauth;
   if (oauth?.customClient && !oauth.tokens) return fail("NEEDS_AUTH");
+  const deadline = performance.now() + CONNECT_TIMEOUT_MS;
   const url = new URL(config.url);
   const options = {
     authProvider: createOAuthProvider(key),
@@ -132,13 +130,12 @@ export const connectMcpRemote = async (key: SourceKey, config: McpRemoteConfig):
     fetch: createOAuthFetch(key),
   };
   const client = new Client(CLIENT_INFO);
-  const withinLimit = connectLimit(client);
   try {
-    await withinLimit(client.connect(new StreamableHTTPClientTransport(url, options)));
+    await withinDeadline(client, deadline, client.connect(new StreamableHTTPClientTransport(url, options)));
   } catch (streamableError) {
     if (streamableError instanceof UnauthorizedError) return fail("NEEDS_AUTH");
     try {
-      await withinLimit(client.connect(new SSEClientTransport(url, options)));
+      await withinDeadline(client, deadline, client.connect(new SSEClientTransport(url, options)));
     } catch (sseError) {
       await client.close().catch(() => {});
       if (sseError instanceof UnauthorizedError) return fail("NEEDS_AUTH");
@@ -150,7 +147,7 @@ export const connectMcpRemote = async (key: SourceKey, config: McpRemoteConfig):
     await fresh.connect(new StreamableHTTPClientTransport(url, options));
     return fresh;
   };
-  return withinLimit(loadConnection(client, key.name, redial)).catch(connectFailed);
+  return withinDeadline(client, deadline, loadConnection(client, key.name, redial)).catch(connectFailed);
 };
 
 export const connectStdio = async ({ name }: SourceKey, config: StdioConfig): Promise<Result<Connection>> => {
@@ -161,8 +158,11 @@ export const connectStdio = async ({ name }: SourceKey, config: StdioConfig): Pr
     env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: process.env.HOME ?? "/tmp", ...config.env },
     stderr: "ignore",
   });
-  const withinLimit = connectLimit(client);
-  const connected = await attempt(() => withinLimit(client.connect(transport)), "CONNECTION_FAILED");
+  const deadline = performance.now() + CONNECT_TIMEOUT_MS;
+  const connected = await attempt(
+    () => withinDeadline(client, deadline, client.connect(transport)),
+    "CONNECTION_FAILED",
+  );
   if (connected.error) return connected;
-  return withinLimit(loadConnection(client, name)).catch(connectFailed);
+  return withinDeadline(client, deadline, loadConnection(client, name)).catch(connectFailed);
 };
