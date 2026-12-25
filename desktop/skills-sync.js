@@ -55,7 +55,7 @@ const readBlock = (lines, start, style) => {
 };
 
 export const splitFrontmatter = (text) => {
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[^\S\n]*(?:\n|$)/);
   if (!match) return { meta: {}, body: text };
   const lines = match[1].split(/\r?\n/);
   const meta = {};
