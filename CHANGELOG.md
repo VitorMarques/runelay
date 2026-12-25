@@ -48,6 +48,7 @@
 ### Panel
 
 - Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
+- With reduced motion on, the login art stays still without redrawing every frame, and it follows a change of that setting without a reload.
 
 ### Memory
 
