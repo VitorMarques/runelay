@@ -1,5 +1,6 @@
 import {
   type CreateMemoryFolderInput,
+  type CreateRestrictedMemoryFolderInput,
   fail,
   type MemoryFolderView,
   ok,
@@ -165,6 +166,22 @@ const ensureAssignableRoles = (organizationId: string, viewerId: string | null, 
   if (access.error) return access;
   const keepsAccess = isUnrestricted(access.data) || (access.data.role !== null && roleIds.includes(access.data.role));
   return keepsAccess ? ok(null) : fail("INVALID_INPUT", FOLDER_ACCESS_OWN_ROLE_MESSAGE);
+};
+
+export const createRestrictedMemoryFolder = (
+  organizationId: string,
+  viewerId: string | null,
+  { roleIds, ...input }: CreateRestrictedMemoryFolderInput,
+): Result<MemoryFolderView> => {
+  if (input.parentId) return fail("INVALID_INPUT", FOLDER_ACCESS_ROOT_MESSAGE);
+  const chosen = [...new Set(roleIds)];
+  const valid = ensureAssignableRoles(organizationId, viewerId, chosen);
+  if (valid.error) return valid;
+  const id = crypto.randomUUID();
+  const placed = checkPlacement(organizationId, id, null, input.name, viewerId);
+  if (placed.error) return placed;
+  const inserted = insertFolder(organizationId, id, input, chosen);
+  return inserted.error ? inserted : viewOf(organizationId, id, viewerId);
 };
 
 export const updateMemoryFolderAccess = (
