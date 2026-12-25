@@ -137,7 +137,7 @@ export const executeDescription = ({ organizationId, viewerId }: GatewayCaller) 
   ];
   return [
     EXECUTE_INTRO,
-    `Namespaces (globals, also under tools.<name>):\n${namespaces.join("\n")}`,
+    `Namespaces (globals, also under tools.<name>; account status and tool counts are the last known):\n${namespaces.join("\n")}`,
     [RESULT_TYPE, builtinDeclaration("runelay"), builtinDeclaration("codemode")].join("\n"),
     `Example:\n${EXECUTE_EXAMPLE}`,
   ].join("\n\n");

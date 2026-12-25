@@ -108,6 +108,7 @@ describe("gateway route", () => {
     expect(writer?.description).toContain("- remote: connected account, 8 tools");
     expect(tool?.description).toContain("- runelay: ");
     expect(tool?.description).toContain("- codemode: ");
+    expect(tool?.description).toContain("account status and tool counts are the last known");
     expect(tool?.description).toContain("- remote: connected account, 8 tools");
     expect(tool?.description).toContain("- shop: connected account");
     expect(tool?.description).toContain("declare const runelay: {");

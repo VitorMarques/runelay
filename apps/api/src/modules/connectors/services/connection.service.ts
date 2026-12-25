@@ -93,11 +93,13 @@ export const listLiveTools = async (
 ): Promise<Result<Tool[]>> => {
   const sources = listEnabledSources(organizationId, viewerId);
   if (sources.error) return sources;
-  await Promise.all(
+  const connections = await Promise.all(
     sources.data
       .filter((source) => !live.has(liveKey(source)) && source.status !== "needs_auth")
       .map((source) => connectOnDemand(source)),
   );
+  const unreadable = connections.find(({ error }) => error?.code === "STORAGE_FAILED");
+  if (unreadable?.error) return unreadable;
   return ok(sources.data.flatMap((source) => live.get(liveKey(source))?.tools ?? []));
 };
 
