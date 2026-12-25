@@ -27,6 +27,7 @@ import {
   writeSkill,
   writeSkillFile,
 } from "@/modules/skills/services/skill.service";
+import { createAccount } from "../../../../test/account-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 
 let owner: TestAccount;
@@ -42,7 +43,7 @@ const list = async (account: TestAccount, query = "") =>
 beforeAll(async () => {
   resetDatabase();
   owner = await signUp("Skill Owner");
-  stranger = await signUp("Skill Stranger");
+  stranger = await createAccount("Skill Stranger");
   ownerKey = (await createApiKey(owner)).key;
 });
 

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { SourceToolsView } from "@runelay/shared";
 import { db } from "@/db/connection";
+import { createAccount } from "../../../../../test/account-helpers";
 import { openApiSpec, startOpenApiUpstream } from "../../../../../test/gateway-helpers";
-import { body, call, signUp, type TestAccount } from "../../../../../test/helpers";
+import { body, call, type TestAccount } from "../../../../../test/helpers";
 import { closedUrl, withEnv } from "../../../../../test/sources-helpers";
 
 const upstream = startOpenApiUpstream();
@@ -16,7 +17,7 @@ const tools = async (search = "", name = "shop") => {
 
 beforeAll(async () => {
   restore = withEnv("RUNELAY_ALLOW_PRIVATE_URLS", true);
-  account = await signUp("Tools Owner");
+  account = await createAccount("Tools Owner");
   await call("/v1/sources", {
     method: "POST",
     cookie: account.cookie,

@@ -22,6 +22,7 @@ import {
 } from "@/modules/memories/repositories/memory.repository";
 import { importMemories, importMemoryItems, writeMemory } from "@/modules/memories/services/memory.service";
 import { parseLinks } from "@/modules/memories/utils/parse-links";
+import { createAccount } from "../../../../test/account-helpers";
 import { withQueryFault } from "../../../../test/db-fault-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 
@@ -40,7 +41,7 @@ const create = (account: TestAccount, json: Record<string, unknown>) =>
 beforeAll(async () => {
   resetDatabase();
   owner = await signUp("Owner");
-  stranger = await signUp("Stranger");
+  stranger = await createAccount("Stranger");
   ownerKey = (await createApiKey(owner)).key;
 });
 
