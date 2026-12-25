@@ -11,9 +11,9 @@ export interface ActivityCallsFilter {
   query?: string;
 }
 
-const searchOf = (filter: ActivityCallsFilter, cursor: number) => {
+export const searchOf = (filter: object, cursor: number) => {
   const params = new URLSearchParams({ cursor: String(cursor), limit: String(PAGE_SIZE) });
-  for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
+  for (const [key, value] of Object.entries(filter)) if (value) params.set(key, String(value));
   return params.toString();
 };
 

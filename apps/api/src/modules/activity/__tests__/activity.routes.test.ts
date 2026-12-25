@@ -23,7 +23,7 @@ const seedCall = (
   durationMs: number,
   daysAgo: number,
 ) => {
-  const inserted = recordToolCall({ organizationId, apiKeyId: null, source, tool, ok, durationMs });
+  const inserted = recordToolCall({ organizationId, apiKeyId: null, callerUserId: null, source, tool, ok, durationMs });
   if (inserted.error) throw new Error(inserted.error.message);
   db.query("UPDATE tool_calls SET created_at = ? WHERE id = ?").run(isoDaysAgo(daysAgo), inserted.data.lastInsertRowid);
 };
@@ -147,6 +147,7 @@ describe("activity summary", () => {
         recordToolCall({
           organizationId: account.organizationId,
           apiKeyId: null,
+          callerUserId: null,
           source: "s",
           tool: "t",
           ok: true,
@@ -226,6 +227,7 @@ describe("activity calls", () => {
     recordToolCall({
       organizationId: account.organizationId,
       apiKeyId: key.id,
+      callerUserId: account.userId,
       source: "linear",
       tool: "save_issue",
       ok: true,

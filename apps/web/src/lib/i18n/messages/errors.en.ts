@@ -13,6 +13,7 @@ export const errorMessages: MessagesShape<typeof ptBR> = {
     SOURCE_NOT_FOUND: "Connection not found.",
     ORGANIZATION_REQUIRED: "Pick an organization to continue.",
     FORBIDDEN: "You don't have access to this organization.",
+    ORGANIZATION_CHANGED: "Your active organization changed, so nothing was saved. Check the screen and try again.",
     LAST_ORGANIZATION: "This is your only organization.",
     MEMBERS_WITHOUT_ORGANIZATION: "Some members have no other organization. Remove them before deleting it.",
     MEMORY_NOT_FOUND: "Memory not found.",
@@ -40,6 +41,11 @@ export const errorMessages: MessagesShape<typeof ptBR> = {
     UPDATE_UNAVAILABLE: "Updating from the panel isn't configured on this server.",
     TELEMETRY_UNAVAILABLE: "Usage statistics are turned off by this server's environment.",
     UPSTREAM_FAILED: "The runelay server responded with an error.",
+    MEMBER_NOT_FOUND: "Member not found in this organization.",
+    OWNER_LOCKED: "The organization owner can't be changed or removed.",
+    INVITATION_NOT_FOUND: "Invite not found or revoked.",
+    ROLE_NOT_FOUND: "Role not found in this team.",
+    INVITATION_EXPIRED: "This invite has expired. Ask whoever runs the team for a new link.",
     APPROVAL_REQUIRED: "This call needs human approval.",
     POLICY_NOT_FOUND: "Policy not found.",
     APPROVAL_NOT_FOUND: "Approval request not found.",
@@ -51,9 +57,14 @@ export const errorMessages: MessagesShape<typeof ptBR> = {
     updateForbidden: "Only owners and admins can update runelay.",
     telemetryForbidden: "Only the person who runs this runelay can change usage statistics.",
     stdioDisabled: "Local command connections are turned off on this server (RUNELAY_ENABLE_STDIO).",
-    stdioForbidden: "Only an owner or admin signed in to the panel can create a local command connection.",
+    stdioForbidden:
+      "Only the person who runs this runelay, as an owner or admin in the panel, can create a local command connection.",
     approvalAgentForbidden: "Deciding with an API key needs the role permission to approve through agents.",
     policyAgentForbidden: "Changing policies with an API key needs the role permission to configure through agents.",
+    memoryMoveHides:
+      "This folder change takes the memory away from part of the team: only people who can delete memories can do it.",
+    memoryMoveOpens:
+      "This folder change shows the memory to more roles: only people who manage roles can do it, from the panel.",
   },
   validation: {
     slug: "Use lowercase letters, numbers and hyphens",
@@ -62,6 +73,7 @@ export const errorMessages: MessagesShape<typeof ptBR> = {
     reservedName: "This name is reserved",
     configOrEnabled: "Send config or enabled",
     tokenRequired: "Send accessToken or refreshToken",
+    inviteEmail: "Fix the email or use a name without @",
     policyPath: "Use a dot path, like amount or customer.id",
   },
 };
