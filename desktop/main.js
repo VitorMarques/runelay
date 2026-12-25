@@ -1521,6 +1521,7 @@ const skillStatusLabel = () => {
   if (!config?.syncSkills) return copy.off;
   if (skillStatus?.missingKey) return copy.missingKey;
   if (skillStatus?.ok) return copy.synced(formatTime(skillStatus.at));
+  if (skillStatus?.tooLarge) return copy.tooLarge(skillStatus.tooLarge.join(", "));
   if (skillStatus) return copy.failed(formatTime(skillStatus.at));
   return skillSync?.watching() ? copy.watching : copy.noFolders;
 };
@@ -1850,7 +1851,10 @@ const panelSnapshot = async () => {
             .slice(0, PANEL_CATALOG_ICONS),
         }
       : null,
-    skillSync: { state: skillSyncState() },
+    skillSync: {
+      state: skillSyncState(),
+      detail: skillSyncState() === "failed" && skillStatus.tooLarge ? skillStatusLabel() : null,
+    },
     locale: await panelLocale(),
   };
 };

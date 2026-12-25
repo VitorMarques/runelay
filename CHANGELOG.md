@@ -28,6 +28,10 @@
 - The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
 - `GET /v1/activity/usage` returns the same numbers in pages.
 
+### Desktop
+
+- Skill sync groups uploads by size as well as count. A skill that is too large to upload is named in the tray and is only tried again after it changes, and the other skills keep syncing.
+
 ### Memory
 
 - A root memory folder can be restricted to some roles, from the folder dialog or with `PATCH /v1/memory-folders/:id/access`. People without one of those roles, and their agents, no longer see the folder, its subfolders, its memories or their activity. Owner and Admin always see everything.
