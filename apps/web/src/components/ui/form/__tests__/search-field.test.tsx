@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, startTransition, use } from "react";
 import type { Root } from "react-dom/client";
 
 const KEYS = ["window", "document", "navigator", "IS_REACT_ACT_ENVIRONMENT"];
@@ -22,6 +22,9 @@ const render = (value: string, key = "list") =>
   act(() =>
     root.render(<SearchField key={key} value={value} onSearch={(next) => searches.push(next)} placeholder="Search" />),
   );
+
+const never = new Promise<never>(() => {});
+const Suspended = () => use(never);
 
 const input = () => {
   const node = document.querySelector("input");
@@ -125,5 +128,55 @@ describe("search field", () => {
     await render("ab");
     await render("a");
     expect(input().value).toBe("a");
+  });
+
+  test("keeps the pending search when a concurrent render is not committed", async () => {
+    await type("draft");
+    await act(() =>
+      startTransition(() =>
+        root.render([
+          <SearchField key="list" value="other" onSearch={(next) => searches.push(next)} placeholder="Search" />,
+          <Suspended key="suspended" />,
+        ]),
+      ),
+    );
+    expect(input().value).toBe("draft");
+    await wait(280);
+    expect(searches).toEqual(["draft"]);
+  });
+
+  test("searches with the filter chosen while typing", async () => {
+    const renderFilter = (filter: string) =>
+      act(() =>
+        root.render(
+          <SearchField value="" onSearch={(next) => searches.push(`${filter}:${next}`)} placeholder="Search" />,
+        ),
+      );
+    await renderFilter("all");
+    await type("mail");
+    await renderFilter("enabled");
+    await wait(280);
+    expect(searches).toEqual(["enabled:mail"]);
+  });
+
+  test("repeating the same text does not forget an earlier search", async () => {
+    await type("a");
+    await wait(280);
+    for (let count = 0; count < 10; count++) {
+      await type(count % 2 ? "ab" : "ab ");
+      await wait(280);
+    }
+    await type("abc");
+    await render("a");
+    expect(input().value).toBe("abc");
+  });
+
+  test("remembers only the latest unanswered searches", async () => {
+    for (let count = 1; count <= 9; count++) {
+      await type(`q${count}`);
+      await wait(280);
+    }
+    await render("q1");
+    expect(input().value).toBe("q1");
   });
 });
