@@ -7,6 +7,7 @@ import { Popover } from "@/components/ui/overlay/popover";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { FOLDER_COLOR_LABEL, FOLDER_DOT_CLASS } from "@/modules/memory/constants/memory-folder.constants";
+import { MemoryFolderIcon } from "./memory-folder-icon";
 
 interface MemoryFolderColorPickerProps {
   value: MemoryFolderColor;
@@ -35,10 +36,7 @@ export function MemoryFolderColorPicker({ value, onChange }: MemoryFolderColorPi
           title={label}
           className="flex size-11 shrink-0 items-center justify-center rounded-md bg-muted/60 outline-none transition-[background-color,box-shadow,scale] duration-200 hover:bg-muted active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring/30 sm:size-9 dark:bg-input/40 dark:hover:bg-input/60"
         >
-          <span
-            aria-hidden
-            className={cn("size-4 rounded-full transition-colors duration-200", FOLDER_DOT_CLASS[value])}
-          />
+          <MemoryFolderIcon color={value} className="size-4.5 transition-colors duration-200" />
         </button>
       }
     >
