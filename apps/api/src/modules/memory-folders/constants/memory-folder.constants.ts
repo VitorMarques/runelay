@@ -47,5 +47,4 @@ export const folderMissingMessage = (ref: string, names: string[]) =>
     : `Pasta "${ref}" não existe e este time ainda não tem pastas.`;
 
 export const folderScope = (alias: string) =>
-  `(${alias}.folder_id = ? OR ${alias}.folder_id IN (SELECT id FROM memory_folders
-     WHERE organization_id = ${alias}.organization_id AND parent_id = ?))`;
+  `${alias}.folder_id IN (SELECT ? UNION ALL SELECT id FROM memory_folders WHERE organization_id = ? AND parent_id = ?)`;
