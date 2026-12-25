@@ -10,7 +10,8 @@ import { hashUrl } from "@/modules/sources/utils/url-hash";
 import { foldText } from "@/shared/utils/fold-text";
 
 export const listCatalog = async (organizationId: string, query?: string): Promise<Result<CatalogView>> => {
-  await refreshCommunityCatalog();
+  const refreshed = refreshCommunityCatalog();
+  if (query) await refreshed;
   const terms = foldText(query ?? "")
     .split(/\s+/)
     .filter(Boolean);
@@ -52,15 +53,22 @@ const configOf = (item: CatalogEntry, { token, services }: CatalogInstallOptions
     ? { kind: "google", services: [...new Set(services ?? [item.googleService])] }
     : { kind: "mcp", url: item.url, headers: token ? { Authorization: `Bearer ${token}` } : {} };
 
+const findItem = (id: string) =>
+  catalogSections()
+    .flatMap((section) => section.items)
+    .find((candidate) => candidate.id === id);
+
 export const installCatalogItem = async (
   organizationId: string,
   id: string,
   actor: SourceActor,
   options: CatalogInstallOptions = {},
 ): Promise<Result<SourceView>> => {
-  const item = catalogSections()
-    .flatMap((section) => section.items)
-    .find((candidate) => candidate.id === id);
+  let item = findItem(id);
+  if (!item) {
+    await refreshCommunityCatalog();
+    item = findItem(id);
+  }
   if (!item) return fail("CATALOG_ITEM_NOT_FOUND");
   return createSource(organizationId, { name: options.name ?? item.id, config: configOf(item, options) }, actor, {
     createOnly: options.name !== undefined,
