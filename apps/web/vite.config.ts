@@ -6,6 +6,25 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), tailwindcss()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "vendor", tags: ["$initial"], test: /node_modules/ },
+            {
+              name: "core",
+              tags: ["$initial"],
+              test: /^(?!.*(index\.html|src[\\/](main\.tsx|routes[\\/]|routeTree)))/,
+            },
+            { name: "routes", tags: ["$initial"], test: /src[\\/](routes[\\/]|routeTree)/ },
+            { name: "ui-vendor", minShareCount: 3, test: /node_modules/ },
+            { name: "shared", minShareCount: 3 },
+          ],
+        },
+      },
+    },
+  },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     port: 5173,

@@ -14,6 +14,7 @@ import { env } from "@/config/env";
 import { RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
 import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
 import { installCatalogItem, listCatalog } from "@/modules/catalog/services/catalog.service";
+import { refreshCommunityCatalog } from "@/modules/catalog/services/community-catalog.service";
 import { listSourceTools } from "@/modules/connectors/services/connection.service";
 import { CODEMODE_MESSAGES, READ_SECRET_TOOL } from "@/modules/gateway/constants/codemode.constants";
 import type { GatewayCaller } from "@/modules/gateway/types/gateway.types";
@@ -30,6 +31,7 @@ const agentActor = ({ viewerId }: GatewayCaller): SourceActor => ({ authMethod: 
 export const authorizeUrlOf = (name: string) => `${env.PUBLIC_URL}${OAUTH_DONE_PATH}/${encodeURIComponent(name)}`;
 
 export const searchCatalog = async (organizationId: string, query?: string): Promise<Result<CatalogMatchView[]>> => {
+  await refreshCommunityCatalog();
   const listed = await listCatalog(organizationId, query);
   if (listed.error) return listed;
   const matches = listed.data.sections.flatMap((section) =>

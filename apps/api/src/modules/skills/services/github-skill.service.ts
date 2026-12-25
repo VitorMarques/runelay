@@ -22,7 +22,8 @@ const PACKAGE_LIMIT = 50 * 1024 * 1024;
 const FILE_LIMIT = 500_000;
 const MAX_FILES = 5_000;
 const TIMEOUT_MS = 120_000;
-const DOWNLOAD_CONCURRENCY = 6;
+const DOWNLOAD_CONCURRENCY = 16;
+const RATE_LIMIT_STATUSES: unknown[] = [403, 429];
 const BINARY_FILE =
   /\.(png|jpe?g|gif|webp|avif|ico|bmp|tiff?|heic|psd|woff2?|ttf|otf|eot|mp4|mov|webm|mkv|avi|mp3|wav|ogg|m4a|flac|pdf|zip|gz|tgz|tar|7z|rar|wasm|exe|dll|so|dylib)$/i;
 const SHA = /^[a-f0-9]{40}$/;
@@ -95,7 +96,8 @@ const download = async (url: string, limit: number, signal: AbortSignal) => {
       ...(env.GITHUB_TOKEN && { authorization: `Bearer ${env.GITHUB_TOKEN}` }),
     },
   });
-  if (!response.ok || !response.body) throw new Error(`GitHub returned HTTP ${response.status}.`);
+  if (!response.ok || !response.body)
+    throw new Error(`GitHub returned HTTP ${response.status}.`, { cause: response.status });
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -111,6 +113,30 @@ const download = async (url: string, limit: number, signal: AbortSignal) => {
   }
   return Buffer.concat(chunks, total);
 };
+
+const createDownloadPool = () => {
+  const waiting: (() => void)[] = [];
+  let active = 0;
+  let rateLimit: Error | undefined;
+  return async (url: string, limit: number, signal: AbortSignal) => {
+    if (active < DOWNLOAD_CONCURRENCY) active += 1;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      signal.throwIfAborted();
+      if (rateLimit) throw rateLimit;
+      return await download(url, limit, signal);
+    } catch (error) {
+      if (error instanceof Error && RATE_LIMIT_STATUSES.includes(error.cause)) rateLimit = error;
+      throw error;
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  };
+};
+
+type DownloadPool = ReturnType<typeof createDownloadPool>;
 
 const regularFile = (entry: TreeEntry) => entry.type === "blob" && (entry.mode === "100644" || entry.mode === "100755");
 
@@ -160,11 +186,7 @@ export const discoverGithubSkills = async (source: string): Promise<Result<Githu
   return result.error ? result : ok(result.data.candidates);
 };
 
-const downloadSkill = async (
-  { repository, sha, candidates, allCandidates, entries }: Repository,
-  selector: string | undefined,
-  signal: AbortSignal,
-) => {
+const selectSkill = ({ candidates, allCandidates, entries }: Repository, selector: string | undefined) => {
   const exactPath = candidates.find(({ path }) => path === selector);
   const matches = exactPath
     ? [exactPath]
@@ -188,40 +210,57 @@ const downloadSkill = async (
       (size ?? 0) <= FILE_LIMIT
     );
   });
-  if (assets.length > MAX_FILES || assets.reduce((sum, { size }) => sum + (size ?? 0), 0) > PACKAGE_LIMIT)
+  const size = assets.reduce((sum, asset) => sum + (asset.size ?? 0), 0);
+  if (assets.length > MAX_FILES || size > PACKAGE_LIMIT)
     return fail("INVALID_INPUT", "This skill exceeds the Runelay package size or file count limit.");
+  return ok({ name: candidate.name, prefix, assets, size });
+};
 
+type SkillSelection = ReturnType<typeof selectSkill>;
+
+const downloadSkill = async (
+  { repository, sha }: Repository,
+  selection: SkillSelection,
+  pool: DownloadPool,
+  signal: AbortSignal,
+) => {
+  if (selection.error) return selection;
+  const { name, prefix, assets } = selection.data;
+  const stop = new AbortController();
+  const skillSignal = AbortSignal.any([signal, stop.signal]);
   const downloaded = await attempt(async () => {
     const sourceUrl = `${GITHUB_RAW}/${repository}/${sha}`;
     const read = (path: string, limit: number) =>
-      download(`${sourceUrl}/${path.split("/").map(encodeURIComponent).join("/")}`, limit, signal);
+      pool(`${sourceUrl}/${path.split("/").map(encodeURIComponent).join("/")}`, limit, skillSignal);
     const entry = await read(`${prefix}${ENTRY_FILE}`, SKILL_DOCUMENT_LIMIT);
     const content = new TextDecoder("utf-8", { fatal: true }).decode(entry);
-    const files = [];
     let total = entry.byteLength;
-    for (let start = 0; start < assets.length; start += DOWNLOAD_CONCURRENCY) {
-      const downloads = await Promise.all(
-        assets
-          .slice(start, start + DOWNLOAD_CONCURRENCY)
-          .map(async ({ path }) => ({ path, bytes: await read(path, FILE_LIMIT) })),
-      );
-      for (const { path, bytes } of downloads) {
+    const files = await Promise.all(
+      assets.map(async ({ path }) => {
+        const bytes = await read(path, FILE_LIMIT);
         total += bytes.byteLength;
         if (total > PACKAGE_LIMIT) throw new Error("The GitHub download exceeds the size limit.");
-        if (bytes.includes(0) || !isUtf8(bytes)) continue;
-        files.push({ path: path.slice(prefix.length), content: bytes.toString("utf8") });
-      }
-    }
-    return { content, files };
+        if (bytes.includes(0) || !isUtf8(bytes)) return [];
+        return [{ path: path.slice(prefix.length), content: bytes.toString("utf8") }];
+      }),
+    );
+    return { content, files: files.flat() };
   }, "UPSTREAM_FAILED");
-  return downloaded.error ? downloaded : ok({ filename: candidate.name, slug: candidate.name, ...downloaded.data });
+  if (!downloaded.error) return ok({ filename: name, slug: name, ...downloaded.data });
+  stop.abort();
+  return downloaded;
 };
 
 export const installGithubSkill = async (organizationId: string, source: string, selector?: string) => {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   const repository = await loadRepository(source, signal);
   if (repository.error) return repository;
-  const document = await downloadSkill(repository.data, selector, signal);
+  const document = await downloadSkill(
+    repository.data,
+    selectSkill(repository.data, selector),
+    createDownloadPool(),
+    signal,
+  );
   return document.error ? document : installSkillDocument(organizationId, document.data);
 };
 
@@ -234,13 +273,26 @@ export const installGithubSkills = async (
   const repository = await loadRepository(source, signal);
   if (repository.error) return repository;
   const outcome: SkillInstallView = { installed: [], failed: [] };
-  for (const path of skills) {
-    const document = await downloadSkill(repository.data, path, signal);
-    const created = document.error
-      ? document
-      : installSkillDocument(organizationId, { ...document.data, visibility }, viewerId);
-    if (created.error) outcome.failed.push({ path, code: created.error.code, message: created.error.message });
-    else outcome.installed.push(created.data.slug);
+  const pool = createDownloadPool();
+  const selections = skills.map((path) => ({ path, selection: selectSkill(repository.data, path) }));
+  while (selections.length > 0) {
+    let size = 0;
+    const end = selections.findIndex(({ selection }, index) => {
+      size += selection.data?.size ?? 0;
+      return index > 0 && size > PACKAGE_LIMIT;
+    });
+    const downloads = selections.splice(0, end === -1 ? selections.length : end).map(({ path, selection }) => ({
+      path,
+      download: downloadSkill(repository.data, selection, pool, signal),
+    }));
+    for (const { path, download } of downloads) {
+      const document = await download;
+      const created = document.error
+        ? document
+        : installSkillDocument(organizationId, { ...document.data, visibility }, viewerId);
+      if (created.error) outcome.failed.push({ path, code: created.error.code, message: created.error.message });
+      else outcome.installed.push(created.data.slug);
+    }
   }
   return ok(outcome);
 };
