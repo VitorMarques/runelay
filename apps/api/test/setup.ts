@@ -3,8 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const temporaryRoot = mkdtempSync(join(tmpdir(), "runelay-test-"));
-afterAll(() => rmSync(temporaryRoot, { recursive: true, force: true }));
+const parentRoot = tmpdir();
+const temporaryRoot = mkdtempSync(join(parentRoot, "runelay-test-"));
+if (process.env.RUNELAY_TEST_PARENT_DIR !== parentRoot) {
+  afterAll(() => rmSync(temporaryRoot, { recursive: true, force: true }));
+}
 
 process.env.TMPDIR = temporaryRoot;
 process.env.TEMP = temporaryRoot;
