@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Self-hosting
+
+- `.env.example` starts with only `PUBLIC_URL` and `RUNELAY_SECRET` to fill in. The optional setup and updater tokens are now commented out, because leaving them blank stopped the server from starting.
+
 ### Desktop
 
 - "Switch server" shows the servers you already saved. They were listed but stayed hidden.
