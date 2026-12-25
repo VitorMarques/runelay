@@ -15,7 +15,7 @@ const initialize = message("initialize", 1, {
   clientInfo: { name: "test", version: "1" },
 });
 
-const folderReads = async (json: unknown) => {
+const contextReads = async (json: unknown) => {
   const spy = spyOn(db, "query");
   try {
     const response = await call("/v1/mcp", {
@@ -25,7 +25,12 @@ const folderReads = async (json: unknown) => {
       json,
     });
     const text = await response.text();
-    return { text, reads: spy.mock.calls.filter(([sql]) => sql === FOLDER_LIST_SQL).length };
+    const count = (matches: (sql: string) => boolean) => spy.mock.calls.filter(([sql]) => matches(sql)).length;
+    return {
+      text,
+      instructions: count((sql) => sql === FOLDER_LIST_SQL),
+      descriptions: count((sql) => sql.includes("FROM sources WHERE organization_id = ? AND enabled = 1")),
+    };
   } finally {
     spy.mockRestore();
   }
@@ -43,25 +48,21 @@ afterEach(() => {
 });
 
 describe.each([true, false])("gateway context with execute %p", (enabled) => {
-  test("only initialize reads the pinned rules and folders", async () => {
+  test("each text is built only for the answer that carries it", async () => {
     env.RUNELAY_ENABLE_EXECUTE = enabled;
-    const { text, reads } = await folderReads(initialize);
+    const { text, ...reads } = await contextReads(initialize);
     expect(JSON.parse(text).result.instructions).toContain("- Lazy rule (lazy-rule)");
-    expect(reads).toBe(1);
-    for (const json of [
-      message("ping", 1),
-      message("tools/list", 1),
-      message("notifications/initialized"),
-      message("nope", 1),
-      [message("tools/list", 1), message("ping", 2)],
-    ])
-      expect((await folderReads(json)).reads).toBe(0);
+    expect(reads).toEqual({ instructions: 1, descriptions: 0 });
+    for (const json of [message("ping", 1), message("notifications/initialized"), message("nope", 1)])
+      expect(await contextReads(json)).toMatchObject({ instructions: 0, descriptions: 0 });
+    for (const json of [message("tools/list", 1), [message("tools/list", 1), message("tools/list", 2)]])
+      expect(await contextReads(json)).toMatchObject({ instructions: 0, descriptions: enabled ? 1 : 0 });
   });
 
   test("a batch lists the same tools as a single message", async () => {
     env.RUNELAY_ENABLE_EXECUTE = enabled;
-    const single = JSON.parse((await folderReads(message("tools/list", 1))).text);
-    const batch = JSON.parse((await folderReads([message("ping", 2), message("tools/list", 1)])).text);
+    const single = JSON.parse((await contextReads(message("tools/list", 1))).text);
+    const batch = JSON.parse((await contextReads([message("ping", 2), message("tools/list", 1)])).text);
     expect(batch).toContainEqual(single);
     expect(single.result.tools.every(({ description }: { description?: string }) => description)).toBe(true);
   });
