@@ -27,6 +27,7 @@ import {
   MEMORY_GRAPH_EDGES,
   MEMORY_LIST_COLUMNS,
   MEMORY_REF_COLUMNS,
+  MEMORY_SEARCH_MATCH_DELETE_LIMIT,
 } from "@/modules/memories/constants/memory.constants";
 import type {
   AccessChange,
@@ -53,17 +54,25 @@ import { pageOf } from "@/shared/utils/page";
 import { isStoredNewer } from "@/shared/utils/stored-newer";
 import { ownerFor } from "@/shared/utils/visibility";
 
-const syncDerived = (organizationId: string, { slug, name, description, body }: MemoryContent) => {
-  db.query("DELETE FROM memory_links WHERE organization_id = ? AND from_slug = ?").run(organizationId, slug);
-  const insertLink = db.query(
-    "INSERT OR IGNORE INTO memory_links (organization_id, from_slug, to_slug) VALUES (?, ?, ?)",
-  );
-  for (const target of parseLinks(body, slug)) insertLink.run(organizationId, slug, target);
+const deleteSearchRow = (organizationId: string, slug: string) => {
   db.query("DELETE FROM memories_fts WHERE memories_fts MATCH ? AND organization_id = ? AND slug = ?").run(
     ftsSlugMatch(slug),
     organizationId,
     slug,
   );
+};
+
+const syncDerived = (
+  organizationId: string,
+  { slug, name, description, body }: MemoryContent,
+  alreadyStored = true,
+) => {
+  db.query("DELETE FROM memory_links WHERE organization_id = ? AND from_slug = ?").run(organizationId, slug);
+  const insertLink = db.query(
+    "INSERT OR IGNORE INTO memory_links (organization_id, from_slug, to_slug) VALUES (?, ?, ?)",
+  );
+  for (const target of parseLinks(body, slug)) insertLink.run(organizationId, slug, target);
+  if (alreadyStored) deleteSearchRow(organizationId, slug);
   db.query("INSERT INTO memories_fts (slug, name, description, body, organization_id) VALUES (?, ?, ?, ?, ?)").run(
     slug,
     name,
@@ -288,7 +297,7 @@ export const insertMemory = (
           input.folderId ?? null,
         );
       if (!inserted.changes) return false;
-      syncDerived(organizationId, input);
+      syncDerived(organizationId, input, false);
       return true;
     }),
     "STORAGE_FAILED",
@@ -376,11 +385,7 @@ export const deleteMemoryRow = (organizationId: string, slug: string, viewerId: 
       );
       db.query("DELETE FROM memory_links WHERE organization_id = ? AND from_slug = ?").run(organizationId, slug);
       db.query("DELETE FROM memory_versions WHERE organization_id = ? AND slug = ?").run(organizationId, slug);
-      db.query("DELETE FROM memories_fts WHERE memories_fts MATCH ? AND organization_id = ? AND slug = ?").run(
-        ftsSlugMatch(slug),
-        organizationId,
-        slug,
-      );
+      deleteSearchRow(organizationId, slug);
       return true;
     }),
     "STORAGE_FAILED",
@@ -415,7 +420,11 @@ export const deleteMemoryRows = (
         targets,
       );
       db.query(`DELETE FROM memory_versions WHERE organization_id = ? AND slug ${bySlug}`).run(organizationId, targets);
-      db.query(`DELETE FROM memories_fts WHERE organization_id = ? AND slug ${bySlug}`).run(organizationId, targets);
+      if (removed.length <= MEMORY_SEARCH_MATCH_DELETE_LIMIT) {
+        for (const { slug } of removed) deleteSearchRow(organizationId, slug);
+      } else {
+        db.query(`DELETE FROM memories_fts WHERE organization_id = ? AND slug ${bySlug}`).run(organizationId, targets);
+      }
       return removed.length;
     }),
     "STORAGE_FAILED",
@@ -660,7 +669,7 @@ export const upsertMemories = (
           ownerFor(memory.visibility, viewerId) ?? null,
           memory.folderId ?? null,
         );
-        syncDerived(organizationId, memory);
+        syncDerived(organizationId, memory, current !== null);
       }
       const written = memories.length - skipped.length - unchanged.length;
       return { imported: written + unchanged.length, written, skipped, unchanged };
