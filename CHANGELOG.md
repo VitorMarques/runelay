@@ -26,6 +26,7 @@
 
 ### Connectors
 
+- Searching tools waits at most 5 seconds for a connector that is still opening. It keeps opening in the background and shows up in a later search, so one stuck connector no longer holds the others for a minute or more. Opening a remote or local MCP connector now gives up after 2 minutes.
 - Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
 - Saving a connector in "Settings" keeps the query parameters of an OpenAPI connection and the exact arguments of a local command, including empty ones and those with spaces. The command field accepts quotes, and an unclosed quote shows an error instead of being saved.
 - Importing a client config file no longer skips servers that only have "executor" as part of the name or address, like `task-executor`. The runelay gateway itself is still skipped, now also under its old name `runeley`.
@@ -50,6 +51,7 @@
 
 - Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
 - With reduced motion on, the login art stays still without redrawing every frame, and it follows a change of that setting without a reload.
+- The panel opens much faster on slow connections: the first load asks for about 20 script files instead of about 150.
 
 ### Memory
 
