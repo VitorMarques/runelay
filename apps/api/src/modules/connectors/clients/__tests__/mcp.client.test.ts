@@ -152,6 +152,41 @@ describe("connectMcpRemote", () => {
   });
 });
 
+test("gives up and closes the stream when the SSE fallback never sends its endpoint", async () => {
+  const startTimer = globalThis.setTimeout;
+  let expire = () => {};
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
+    if ((delay ?? 0) > 60_000) expire = run;
+    return startTimer(run, delay);
+  }) as typeof setTimeout);
+  const closed = Promise.withResolvers<void>();
+  const silent = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      if (request.method === "POST") return new Response("bad", { status: 502 });
+      request.signal.addEventListener("abort", () => closed.resolve());
+      startTimer(() => expire(), 0);
+      return new Response(new ReadableStream({ start: (stream) => stream.enqueue(": open\n\n") }), {
+        headers: { "content-type": "text/event-stream" },
+      });
+    },
+  });
+  try {
+    const result = await connectMcpRemote(key, {
+      kind: "mcp",
+      url: `http://127.0.0.1:${silent.port}/mcp`,
+      headers: {},
+    });
+    expect(result.error?.code).toBe("CONNECTION_FAILED");
+    expect(result.error?.message).toContain("Streamable HTTP error");
+    await closed.promise;
+  } finally {
+    timers.mockRestore();
+    silent.stop(true);
+  }
+});
+
 describe("loadConnection session renewal", () => {
   const lost = () => new StreamableHTTPError(404, "Session not found or expired");
   const fakeClient = (callTool: () => Promise<unknown>, sessionId?: string) => {

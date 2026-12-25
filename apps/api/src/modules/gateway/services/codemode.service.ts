@@ -1,6 +1,7 @@
 import { fail, ok } from "@runelay/shared";
 import { z } from "zod";
 import { RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
+import { withinSearchWait } from "@/modules/connectors/services/connection.service";
 import type { Tool } from "@/modules/connectors/types/connector.types";
 import {
   BUILTIN_NAMESPACES,
@@ -67,7 +68,9 @@ export const codemodeNamespace = (caller: GatewayCaller, { sources, toolsOf }: C
     () => [RESERVED_SOURCES.runelay, CODEMODE_TRACKED_TOOLS.search],
     async ({ query, limit }) => {
       const loaded = await Promise.all(
-        sources.filter(({ status }) => status !== "needs_auth").map(({ name }) => toolsOf(name)),
+        sources
+          .filter(({ status }) => status !== "needs_auth")
+          .map(({ name }) => withinSearchWait({ organizationId: caller.organizationId, name }, toolsOf(name))),
       );
       const connectorEntries = loaded
         .flatMap(({ data }) => data ?? [])
