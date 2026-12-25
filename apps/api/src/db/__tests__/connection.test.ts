@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "@/config/env";
 import { DATABASE_FILE, LEGACY_DATABASE_FILE } from "@/db/constants";
+import { MIGRATIONS } from "@/db/schema";
 
 const originalData = env.RUNELAY_DATA;
 
@@ -63,5 +64,33 @@ test("renames the legacy database file and its wal sidecar", async () => {
   expect(existsSync(join(dir, LEGACY_DATABASE_FILE))).toBe(false);
   const marker = module.db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE name = 'marker'").get();
   expect(marker?.name).toBe("marker");
+  module.db.close();
+});
+
+test("existing custom roles receive connections.write once", async () => {
+  const dir = freshDir();
+  const version = MIGRATIONS.findIndex((sql) => sql.startsWith("UPDATE organization_roles SET permissions"));
+  const old = new Database(join(dir, DATABASE_FILE), { create: true });
+  for (const sql of MIGRATIONS.slice(0, version)) old.run(sql);
+  old.run(`PRAGMA user_version = ${version}`);
+  const insert = old.query(
+    "INSERT INTO organization_roles (organization_id, id, name, permissions) VALUES (?, ?, ?, ?)",
+  );
+  insert.run("org", "role_empty", "Empty", "[]");
+  insert.run("org", "role_some", "Some", '["memories.write"]');
+  insert.run("org", "role_has", "Has", '["connections.write","skills.write"]');
+  insert.run("org", "role_malformed", "Malformed", '["memories.write"');
+  old.close();
+  env.RUNELAY_DATA = dir;
+  const module = await loadConnection("roles-connections-write");
+  const rows = module.db
+    .query<{ id: string; permissions: string }, []>("SELECT id, permissions FROM organization_roles ORDER BY id")
+    .all();
+  expect(rows.map(({ id, permissions }) => [id, permissions])).toEqual([
+    ["role_empty", '["connections.write"]'],
+    ["role_has", '["connections.write","skills.write"]'],
+    ["role_malformed", '["memories.write"'],
+    ["role_some", '["memories.write","connections.write"]'],
+  ]);
   module.db.close();
 });

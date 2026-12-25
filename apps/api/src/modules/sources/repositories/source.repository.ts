@@ -13,6 +13,7 @@ import { db } from "@/db/connection";
 import { googleSourceUrl } from "@/modules/catalog/constants/catalog.constants";
 import { catalogByUrlHash } from "@/modules/catalog/utils/catalog-index";
 import { grantedServices } from "@/modules/google/utils/google-scopes";
+import { memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
 import type {
   InstalledSourceRow,
   OAuthState,
@@ -37,7 +38,7 @@ const VIEW_SELECT = `SELECT s.name, s.config, s.oauth, s.status, s.error, s.tool
     (SELECT json_group_array(slug) FROM (
       SELECT sc.slug FROM source_context sc
       JOIN memories m ON m.organization_id = sc.organization_id AND m.slug = sc.slug
-      WHERE sc.organization_id = s.organization_id AND sc.source_name = s.name AND sc.kind = 'memory' AND ${visibleTo("m")}
+      WHERE sc.organization_id = s.organization_id AND sc.source_name = s.name AND sc.kind = 'memory' AND ${memoryVisibleTo("m")}
       ORDER BY sc.slug)) AS memories,
     (SELECT json_group_array(slug) FROM (
       SELECT sc.slug FROM source_context sc
