@@ -411,3 +411,16 @@ describe("deciding and listing approvals", () => {
     expect(statusOf(approvalId)).toBe("approved");
   });
 });
+
+test("an ownerless key does not list the approvals asked by other ownerless keys", async () => {
+  const account = await signUp("Aprovações Sem Dono");
+  await createPolicy(account, { name: "Ask", source: "crm", tool: "*", action: "approve" });
+  const { tool } = fakeTool("crm", "read_contact");
+  const caller = { ...callerOf(account), viewerId: null };
+  const asked = await callTrackedTool(caller, { ...tool, readOnly: true }, { id: "secret-contact" });
+  expect(asked.error?.code).toBe("APPROVAL_REQUIRED");
+  const legacy = await createApiKey(account, "legacy");
+  db.query("DELETE FROM api_key_owners WHERE key_id = ?").run(legacy.id);
+  const listed = await body<Page<ApprovalView>>(await call("/v1/approvals", { bearer: legacy.key }));
+  expect(listed.data).toMatchObject({ items: [], total: 0 });
+});

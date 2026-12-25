@@ -1,5 +1,5 @@
 import type { CliAuthRequestView } from "@runelay/shared";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, m } from "motion/react";
 import { LogoMark } from "@/components/brand/logo-mark";
@@ -8,6 +8,7 @@ import { UI_SPRING } from "@/components/ui/display/spring";
 import { formatDateTime } from "@/lib/format";
 import { translate, translateError, useT } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
+import { meQuery } from "@/modules/auth/api/session.api";
 import { approveCliAuth } from "@/modules/cli/api/cli-auth.api";
 import { CliAuthorized } from "@/modules/cli/components/cli-authorized";
 
@@ -23,6 +24,7 @@ const deviceLabel = (device: string) =>
 export function CliAuthorizeCard({ request }: CliAuthorizeCardProps) {
   const t = useT();
   const navigate = useNavigate();
+  const { data: me } = useSuspenseQuery(meQuery);
   const approve = useMutation({
     mutationFn: () => approveCliAuth({ code: request.code }),
     onError: (error) => toast(translateError(error), "error"),
@@ -60,6 +62,10 @@ export function CliAuthorizeCard({ request }: CliAuthorizeCardProps) {
           </div>
 
           <dl className="flex flex-col gap-2 rounded-xl bg-card px-4 py-4 text-[13px] shadow-xs">
+            <div className="flex items-center justify-between gap-3">
+              <dt className="shrink-0 text-muted-foreground">{t("cli.authorize.organization")}</dt>
+              <dd className="truncate font-medium">{me.organization.name}</dd>
+            </div>
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">{t("cli.authorize.code")}</dt>
               <dd className="font-mono font-semibold tracking-[0.08em] tabular-nums">{request.code}</dd>

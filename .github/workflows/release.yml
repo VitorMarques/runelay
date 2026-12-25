@@ -192,16 +192,11 @@ jobs:
       - name: Sign the update manifest
         env:
           RUNELAY_UPDATE_SIGNING_KEY: ${{ secrets.RUNELAY_UPDATE_SIGNING_KEY }}
-        run: |
-          node desktop/scripts/sign-update-manifest.js dist/desktop
-          test -s dist/desktop/SHA256SUMS && test -s dist/desktop/SHA256SUMS.sig
-          for file in runelay-mac-arm64.zip runelay-mac-x64.zip runelay-win-x64.exe runelay-linux-x86_64.AppImage runelay-linux-arm64.AppImage; do
-            grep -q "  $file\$" dist/desktop/SHA256SUMS || { echo "SHA256SUMS does not list $file"; exit 1; }
-          done
-          for file in latest-mac.yml latest-linux.yml latest-linux-arm64.yml latest.yml; do
-            test -s "dist/desktop/$file" || { echo "missing $file"; exit 1; }
-          done
-          grep -q "runelay-mac-arm64.zip" dist/desktop/latest-mac.yml && grep -q "runelay-mac-x64.zip" dist/desktop/latest-mac.yml
+        run: node desktop/scripts/sign-update-manifest.js dist/desktop
+      - name: Install Bun for release verification
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: Verify signed installers and update metadata
+        run: bun desktop/scripts/verify-release.js dist/desktop "$TAG"
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

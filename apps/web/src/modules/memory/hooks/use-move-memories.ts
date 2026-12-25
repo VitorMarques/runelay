@@ -48,6 +48,7 @@ export const useMoveMemories = () => {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["memories", "list"] });
+      queryClient.invalidateQueries({ queryKey: ["memories", "detail"] });
       queryClient.invalidateQueries({ queryKey: ["memories", "folders"] });
       queryClient.invalidateQueries({ queryKey: ["memories", "graph"] });
     },

@@ -38,9 +38,14 @@ export const sessionOf = async (
   };
 };
 
-export const activeOrganizationOf = (userId: string, organizationId: string | null): Result<string> => {
+export const activeOrganizationOf = (
+  userId: string,
+  organizationId: string | null,
+  expectedId?: string,
+): Result<string> => {
   if (!organizationId) return fail("ORGANIZATION_REQUIRED");
   const role = findMembershipRole(userId, organizationId);
   if (role.error) return role;
-  return role.data ? ok(organizationId) : fail("FORBIDDEN");
+  if (!role.data) return fail("FORBIDDEN");
+  return expectedId && expectedId !== organizationId ? fail("ORGANIZATION_CHANGED") : ok(organizationId);
 };

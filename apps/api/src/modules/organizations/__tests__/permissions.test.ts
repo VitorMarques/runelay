@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { ApiKeyView, MemoryView } from "@runelay/shared";
+import { type ApiKeyView, type MemoryView, ok, type RoleView } from "@runelay/shared";
 import { db } from "@/db/connection";
+import type { Tool } from "@/modules/connectors/types/connector.types";
+import { callTrackedTool } from "@/modules/gateway/services/tool-call.service";
 import {
   API_KEY_MANAGE_FORBIDDEN_MESSAGE,
   ORGANIZATION_SETTINGS_FORBIDDEN_MESSAGE,
   ROLE_FORBIDDEN_MESSAGE,
 } from "@/modules/organizations/constants/role.constants";
 import { PRIVATE_SHARED_FORBIDDEN_MESSAGE } from "@/modules/organizations/constants/team.constants";
+import { resolvePermissions } from "@/modules/organizations/services/permission.service";
 import { connectGateway, textOf } from "../../../../test/gateway-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { withEnv } from "../../../../test/sources-helpers";
@@ -18,7 +21,7 @@ type Auth = { cookie: string } | { bearer: string };
 let owner: TestAccount;
 let member: TestAccount;
 let reader: TestAccount;
-let readerRole: { id: string };
+let readerRole: RoleView;
 let readerKey: string;
 let legacyKey: string;
 let gateway: Client;
@@ -32,7 +35,8 @@ const createMemory = (auth: Auth, slug: string) =>
 const createSkill = (auth: Auth, slug: string) =>
   send(auth, "POST", "/v1/skills", { slug, name: slug, body: `skill ${slug}` });
 
-const assign = async (account: TestAccount, role: string) => changeRole(owner, await memberIdOf(owner, account), role);
+const assign = async (account: TestAccount, role: string) =>
+  expect((await changeRole(owner, await memberIdOf(owner, account), role)).status).toBe(200);
 
 const WRITE_ROUTES: [string, string][] = [
   ["POST", "/v1/memories"],
@@ -46,6 +50,7 @@ const WRITE_ROUTES: [string, string][] = [
   ["POST", "/v1/skills/import"],
   ["POST", "/v1/skills/upload"],
   ["POST", "/v1/skills/github/install"],
+  ["POST", "/v1/skills/github/install-many"],
   ["PATCH", "/v1/skills/team-flow"],
   ["DELETE", "/v1/skills/team-flow"],
   ["POST", "/v1/memory-folders"],
@@ -81,6 +86,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await gateway.close();
   restoreExecute();
+});
+
+test("malformed or non-array stored permissions grant nothing", () => {
+  for (const stored of ["", '["memories.write"', "null", "{}", '"memories.write"']) {
+    expect(resolvePermissions("role_broken", stored)).toEqual([]);
+  }
+  expect(resolvePermissions("role_valid", '["memories.write"]')).toEqual(["memories.write"]);
 });
 
 describe("panel routes", () => {
@@ -159,6 +171,84 @@ describe("gateway writes", () => {
   });
 });
 
+describe("connector tools", () => {
+  const connectorTool = (name: string, readOnly?: boolean) => {
+    const state = { calls: 0 };
+    const tool: Tool = {
+      name,
+      source: "crm",
+      description: "",
+      inputSchema: { type: "object" },
+      readOnly,
+      call: async () => {
+        state.calls += 1;
+        return ok({ done: true });
+      },
+    };
+    return { tool, state };
+  };
+
+  const callerOf = (viewerId: string | null) => ({
+    organizationId: owner.organizationId,
+    apiKeyId: null,
+    viewerId,
+  });
+
+  const lastCallOk = (tool: string) =>
+    db
+      .query<{ ok: number }, [string, string]>(
+        "SELECT ok FROM tool_calls WHERE organization_id = ? AND tool = ? ORDER BY id DESC LIMIT 1",
+      )
+      .get(owner.organizationId, tool)?.ok;
+
+  test("tools that are not read-only need connections.write, before any policy, and are recorded", async () => {
+    const policy = await send({ cookie: owner.cookie }, "POST", "/v1/policies", {
+      name: "Contacts",
+      source: "crm",
+      tool: "create_contact",
+      action: "approve",
+    });
+    expect(policy.status).toBe(201);
+    const { tool, state } = connectorTool("create_contact", false);
+    for (const viewerId of [reader.userId, null]) {
+      const refused = await callTrackedTool(callerOf(viewerId), tool, {});
+      expect(refused.error).toMatchObject({ code: "FORBIDDEN", message: ROLE_FORBIDDEN_MESSAGE });
+      expect(lastCallOk("create_contact")).toBe(0);
+    }
+    expect((await callTrackedTool(callerOf(member.userId), tool, {})).error?.code).toBe("APPROVAL_REQUIRED");
+    expect(state.calls).toBe(0);
+    db.query("DELETE FROM tool_policies WHERE organization_id = ?").run(owner.organizationId);
+    expect((await callTrackedTool(callerOf(member.userId), tool, {})).error).toBeNull();
+    expect(state.calls).toBe(1);
+  });
+
+  test("a tool without a read-only hint counts as a write", async () => {
+    const { tool, state } = connectorTool("mystery");
+    expect((await callTrackedTool(callerOf(reader.userId), tool, {})).error?.code).toBe("FORBIDDEN");
+    expect(state.calls).toBe(0);
+  });
+
+  test("read-only tools need no permission", async () => {
+    const { tool, state } = connectorTool("list_contacts", true);
+    for (const viewerId of [reader.userId, null])
+      expect((await callTrackedTool(callerOf(viewerId), tool, {})).error).toBeNull();
+    expect(state.calls).toBe(2);
+    expect(lastCallOk("list_contacts")).toBe(1);
+  });
+
+  test("a viewer connects an agent with their own key and stays read-only", async () => {
+    const viewer = await joinTeam(owner, "Perm Viewer", "viewer");
+    const { key } = await createApiKey(viewer, "viewer-agent");
+    for (const auth of [{ cookie: viewer.cookie }, { bearer: key }]) {
+      expect((await call("/v1/memories", auth)).status).toBe(200);
+      expect((await call("/v1/sources", auth)).status).toBe(200);
+      expect((await createMemory(auth, "viewer-note")).status).toBe(403);
+    }
+    const { tool } = connectorTool("delete_contact", false);
+    expect((await callTrackedTool(callerOf(viewer.userId), tool, {})).error?.code).toBe("FORBIDDEN");
+  });
+});
+
 describe("code mode writes", () => {
   const execute = async (code: string) => {
     const restore = withEnv("RUNELAY_ENABLE_EXECUTE", true);
@@ -201,7 +291,7 @@ describe("legacy keys", () => {
       expect(response.status).toBe(403);
       expect((await body(response)).error?.message).toBe(ROLE_FORBIDDEN_MESSAGE);
     }
-    expect((await call("/v1/organizations", auth)).status).toBe(401);
+    expect((await call("/v1/organizations/roles", auth)).status).toBe(401);
   });
 });
 

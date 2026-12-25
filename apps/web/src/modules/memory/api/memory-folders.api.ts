@@ -3,6 +3,7 @@ import type {
   BulkUpdateView,
   CreateMemoryFolderInput,
   MemoryFolderView,
+  UpdateMemoryFolderAccessInput,
   UpdateMemoryFolderInput,
 } from "@runelay/shared";
 import { queryOptions } from "@tanstack/react-query";
@@ -18,6 +19,9 @@ export const createMemoryFolder = (input: CreateMemoryFolderInput) =>
 
 export const updateMemoryFolder = (id: string, input: UpdateMemoryFolderInput) =>
   api.patch<MemoryFolderView>(`/memory-folders/${encodeURIComponent(id)}`, input);
+
+export const updateMemoryFolderAccess = (id: string, input: UpdateMemoryFolderAccessInput) =>
+  api.patch<MemoryFolderView>(`/memory-folders/${encodeURIComponent(id)}/access`, input);
 
 export const deleteMemoryFolder = (id: string) => api.delete<null>(`/memory-folders/${encodeURIComponent(id)}`);
 

@@ -1,5 +1,5 @@
 import { createOrganizationSchema } from "@runelay/shared";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/action/button";
 import { Field } from "@/components/ui/form/field";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/form/input";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { translate, translateError, translateMessage, useT } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
-import { meQuery } from "@/modules/auth/api/session.api";
+import { fetchMe } from "@/modules/auth/api/session.api";
 import { createOrganization } from "@/modules/organizations/api/organizations.api";
 import { useResetOrganizationData } from "@/modules/organizations/hooks/use-switch-organization";
 import { slugify } from "@/modules/organizations/utils/slugify";
@@ -19,7 +19,6 @@ interface CreateOrganizationDialogProps {
 
 export function CreateOrganizationDialog({ open, onOpenChange }: CreateOrganizationDialogProps) {
   const t = useT();
-  const queryClient = useQueryClient();
   const reset = useResetOrganizationData();
   const [name, setName] = useState("");
   const [customSlug, setCustomSlug] = useState<string | null>(null);
@@ -43,8 +42,7 @@ export function CreateOrganizationDialog({ open, onOpenChange }: CreateOrganizat
   const create = useMutation({
     mutationFn: createOrganization,
     onSuccess: async (organization) => {
-      const me = await queryClient.fetchQuery({ ...meQuery, staleTime: 0 });
-      await reset(me);
+      await reset(await fetchMe());
       toast(translate("organizations.create.created", { name: organization.name }));
       close(false);
     },

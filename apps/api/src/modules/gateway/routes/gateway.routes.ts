@@ -4,6 +4,7 @@ import { env } from "@/config/env";
 import { requireOrganization } from "@/modules/auth/middlewares/authenticate";
 import { MCP_BATCH_LIMIT, SANDBOX_MESSAGES } from "@/modules/gateway/constants/sandbox.constants";
 import { createGatewayServer } from "@/modules/gateway/mcp/gateway.server";
+import { trackOutput } from "@/modules/gateway/mcp/track-output";
 import { consumeMessages, countMessages } from "@/modules/gateway/services/gateway-limits";
 import { respondError } from "@/shared/http";
 import type { AppEnv } from "@/shared/types/app.types";
@@ -26,11 +27,9 @@ export const gatewayRoutes = new Hono<AppEnv>()
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
-    await createGatewayServer({
-      organizationId: c.var.organizationId,
-      apiKeyId: c.var.apiKeyId,
-      viewerId: c.var.viewerId,
-    }).connect(transport);
+    const caller = { organizationId: c.var.organizationId, apiKeyId: c.var.apiKeyId, viewerId: c.var.viewerId };
+    trackOutput(transport, caller);
+    await createGatewayServer(caller).connect(transport);
     return transport.handleRequest(c.req.raw);
   })
   .all("/", requireOrganization, (c) => {
