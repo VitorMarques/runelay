@@ -184,6 +184,16 @@ describe("runInSandbox", () => {
     }
   });
 
+  test("refuses small allocations that add up past the limit after a tool call", async () => {
+    const result = await runInSandbox(
+      "await tools.github.get_user({}); return Array.from({ length: 40000 }, () => new ArrayBuffer(1024)).length;",
+      tools,
+      EXECUTE_LIMITS,
+    );
+    expect(result.error?.message).toBe(SANDBOX_MESSAGES.memory(EXECUTE_LIMITS));
+    expect((await run("return 42;")).data?.result).toBe(42);
+  });
+
   test("drops a worker that reports a crashed teardown", async () => {
     const crashed = fail("EXECUTE_FAILED", "original error");
     const terminate = spyOn(Worker.prototype, "terminate");

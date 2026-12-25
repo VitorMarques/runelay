@@ -95,6 +95,7 @@ const evaluate = async (code: string, manifest: SandboxManifest, limits: Sandbox
   let sliceStartedAt: number | null = null;
   let stop: SandboxStop | null = null;
   let finished = false;
+  let crashed = false;
 
   const finish = (result: Result<ExecuteOutput>) => {
     if (finished) return;
@@ -105,7 +106,7 @@ const evaluate = async (code: string, manifest: SandboxManifest, limits: Sandbox
   const describeFailure = (message: string) => {
     if (stop === "cpu") return SANDBOX_MESSAGES.cpu(limits);
     if (stop === "wall") return SANDBOX_MESSAGES.wall(limits);
-    if (/out of memory/i.test(message)) return SANDBOX_MESSAGES.memory(limits);
+    if (/out of memory|out of bounds memory access/i.test(message)) return SANDBOX_MESSAGES.memory(limits);
     return message;
   };
 
@@ -123,6 +124,7 @@ const evaluate = async (code: string, manifest: SandboxManifest, limits: Sandbox
     try {
       slice();
     } catch (error) {
+      crashed = true;
       failWith(errorMessage(error));
     } finally {
       cpuUsedMs += performance.now() - sliceStartedAt;
@@ -214,6 +216,7 @@ const evaluate = async (code: string, manifest: SandboxManifest, limits: Sandbox
     );
     result = await outcome.promise;
   } catch (error) {
+    crashed = true;
     result = fail("EXECUTE_FAILED", describeFailure(errorMessage(error)));
   }
   finished = true;
@@ -225,7 +228,7 @@ const evaluate = async (code: string, manifest: SandboxManifest, limits: Sandbox
     if (context.alive) context.dispose();
     if (runtime.alive) runtime.dispose();
   }, "EXECUTE_FAILED");
-  if (!teardown.error) return { result, healthy: true };
+  if (!teardown.error) return { result, healthy: !crashed };
   return { result: result.error ? result : teardown, healthy: false };
 };
 
