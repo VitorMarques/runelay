@@ -5,6 +5,7 @@ import {
   newVariant,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
+  type QuickJSSyncVariant,
   RELEASE_SYNC,
 } from "quickjs-emscripten";
 import {
@@ -38,10 +39,12 @@ const compileQuickJS = () => {
   return quickjsModule;
 };
 
-const CHECKED_VARIANT: typeof RELEASE_SYNC = {
+const CHECKED_VARIANT: QuickJSSyncVariant = {
   ...RELEASE_SYNC,
   importModuleLoader: async () => {
-    const load = await RELEASE_SYNC.importModuleLoader();
+    const imported = await RELEASE_SYNC.importModuleLoader();
+    const unwrapped = typeof imported === "function" ? imported : imported.default;
+    const load = typeof unwrapped === "function" ? unwrapped : unwrapped.default;
     return async (options) => {
       const module = await load(options);
       const malloc = module._malloc;

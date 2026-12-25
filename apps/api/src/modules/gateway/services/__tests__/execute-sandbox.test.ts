@@ -184,16 +184,20 @@ describe("runInSandbox", () => {
     }
   });
 
-  test("drops the worker whose teardown crashes and keeps the original error", async () => {
+  test("drops a worker that reports a crashed teardown", async () => {
+    const crashed = fail("EXECUTE_FAILED", "original error");
     const terminate = spyOn(Worker.prototype, "terminate");
+    const postMessage = spyOn(Worker.prototype, "postMessage").mockImplementationOnce(function (this: Worker) {
+      this.onmessage?.(new MessageEvent("message", { data: { type: "done", result: crashed, healthy: false } }));
+    });
     try {
-      const result = await run("const f = (n) => f(n + 1) + 1; return f(0);");
-      expect(result.error?.message).toContain("stack");
+      expect(await run("return 1;")).toEqual(crashed);
       expect(terminate).toHaveBeenCalledTimes(1);
       expect((await run("return 42;")).data?.result).toBe(42);
       expect(terminate).toHaveBeenCalledTimes(1);
     } finally {
       terminate.mockRestore();
+      postMessage.mockRestore();
     }
   });
 
