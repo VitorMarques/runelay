@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-### Skills
-
-- A skill added from a file as private is private from the first save, and no longer needs permission to delete skills. The panel uses the new `POST /v1/skills/upload/private`; on an older server it fails without saving anything.
-
 ### Desktop
 
 - The app recognizes the organization of an agent key again, so replacing a key with another one from the same organization no longer warns about a switch. A page that is not a runelay response no longer counts as a valid key, and the agent check reports the server as unreachable instead of passing.
@@ -63,6 +59,7 @@
 ### Skills
 
 - Importing or syncing a `SKILL.md` no longer cuts the frontmatter at a line that only starts with `---`, such as `---note: text`.
+- A skill added from a file as private is private from the first save, and no longer needs permission to delete skills. The panel uses the new `POST /v1/skills/upload/private`; on an older server it fails without saving anything.
 
 ### Policies
 

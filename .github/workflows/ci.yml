@@ -105,6 +105,7 @@ jobs:
           fi
 
       - name: Run web tests
+        if: needs.changes.outputs.web == 'true'
         run: bun test --isolate
         working-directory: apps/web
 
