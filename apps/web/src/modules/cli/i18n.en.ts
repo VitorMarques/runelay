@@ -8,6 +8,7 @@ export const cliMessages: MessagesShape<typeof ptBR> = {
     typeCode: "Type the code that runelay login shows in your terminal.",
     codeLabel: "Code from the terminal",
     continue: "Continue",
+    organization: "Organization",
     code: "Code",
     ip: "Requested from IP",
     app: "App",
