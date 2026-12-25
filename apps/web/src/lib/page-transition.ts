@@ -5,7 +5,7 @@ const REDUCED_COVER_MS = 70;
 const listeners = new Set<() => void>();
 
 let active = false;
-let pending: (() => void) | null = null;
+let pending: (() => void)[] = [];
 
 const notify = () => {
   for (const listener of listeners) listener();
@@ -14,11 +14,15 @@ const notify = () => {
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const finish = () => {
-  const apply = pending;
-  pending = null;
-  apply?.();
+  const actions = pending;
+  pending = [];
+  for (const apply of actions) apply();
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
+      if (pending.length > 0) {
+        finish();
+        return;
+      }
       active = false;
       notify();
     }),
@@ -26,7 +30,7 @@ const finish = () => {
 };
 
 export const runPageTransition = (apply: () => void) => {
-  pending = apply;
+  pending.push(apply);
   if (active) return;
   active = true;
   notify();

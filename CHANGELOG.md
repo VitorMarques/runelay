@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Policies
+
+- Editing a tool policy keeps the quotes of a condition value that is itself quoted text, so saving without changes no longer alters which calls the policy matches.
+
+### Desktop
+
+- "Switch server" shows the servers you already saved. They were listed but stayed hidden.
+
 ### Teams
 
 - Teams are back in the self-hosted edition: the Team menu, members, invite links, built-in and custom roles, and the `/v1/organizations/members`, `/v1/organizations/invitations`, `/v1/organizations/roles` and `/v1/invitations` endpoints.
@@ -28,9 +36,9 @@
 - The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
 - `GET /v1/activity/usage` returns the same numbers in pages.
 
-### Policies
+### Panel
 
-- Editing a tool policy keeps the quotes of a condition value that is itself quoted text, so saving without changes no longer alters which calls the policy matches.
+- Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
 
 ### Memory
 
