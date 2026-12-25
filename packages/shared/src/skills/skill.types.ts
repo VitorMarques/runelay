@@ -11,9 +11,11 @@ import type {
   skillFileSchema,
   skillWriteSchema,
   updateSkillSchema,
+  uploadSkillSchema,
 } from "./skill.schema";
 
 export type CreateSkillInput = z.infer<typeof createSkillSchema>;
+export type UploadSkillInput = z.infer<typeof uploadSkillSchema>;
 export type UpdateSkillInput = z.infer<typeof updateSkillSchema>;
 export type ListSkillsInput = z.infer<typeof listSkillsSchema>;
 export type ImportSkillsInput = z.infer<typeof importSkillsSchema>;

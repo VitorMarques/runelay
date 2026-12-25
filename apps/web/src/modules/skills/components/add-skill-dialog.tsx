@@ -30,13 +30,7 @@ import { ApiError } from "@/lib/api-client";
 import { translateError, useT } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import {
-  discoverGithubSkills,
-  installGithubSkills,
-  skillQuery,
-  updateSkill,
-  uploadSkill,
-} from "@/modules/skills/api/skills.api";
+import { discoverGithubSkills, installGithubSkills, skillQuery, uploadSkill } from "@/modules/skills/api/skills.api";
 import { SkillCandidateList } from "@/modules/skills/components/skill-candidate-list";
 import { VisibilityControl } from "@/modules/teams/components/visibility-control";
 
@@ -88,8 +82,7 @@ export function AddSkillDialog() {
   const upload = useMutation({
     mutationFn: async (input: File) => {
       const content = new TextDecoder("utf-8", { fatal: true }).decode(await input.arrayBuffer());
-      const skill = await uploadSkill(input.name, content);
-      return visibility === "private" ? updateSkill(skill.slug, { visibility }) : skill;
+      return uploadSkill({ filename: input.name, content }, visibility);
     },
     onSuccess: (skill) => {
       queryClient.setQueryData(skillQuery(skill.slug).queryKey, skill);

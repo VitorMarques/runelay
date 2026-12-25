@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Skills
+
+- A skill added from a file as private is private from the first save, and no longer needs permission to delete skills. The panel uses the new `POST /v1/skills/upload/private`; on an older server it fails without saving anything.
+
 ### Desktop
 
 - "Switch server" shows the servers you already saved. They were listed but stayed hidden.
