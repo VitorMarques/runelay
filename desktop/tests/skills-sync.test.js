@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readSkill } from "../skills-sync.js";
+import { readSkill, splitFrontmatter } from "../skills-sync.js";
 
 const base = mkdtempSync(join(tmpdir(), "runelay-skills-sync-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -86,4 +86,31 @@ test("skills pulled by runelay or the old runelay cloud CLI are not pushed back"
   expect(readSkill(skills, "pulled")).toBeNull();
   expect(readSkill(skills, "legacy")).toBeNull();
   expect(readSkill(skills, "mine")?.slug).toBe("mine");
+});
+
+for (const [label, newline] of [
+  ["LF", "\n"],
+  ["CRLF", "\r\n"],
+]) {
+  const document = (...lines) => lines.join(newline);
+
+  test(`a ${label} line that only starts with three hyphens stays in the frontmatter`, () => {
+    const text = document("---", "name: demo", "---note: kept", "description: Demo", "---", "body", "---", "end");
+    expect(splitFrontmatter(text)).toEqual({
+      meta: { name: "demo", "---note": "kept", description: "Demo" },
+      body: document("body", "---", "end"),
+    });
+  });
+
+  test(`a ${label} closing line accepts trailing spaces and the end of the file`, () => {
+    for (const closing of ["---", "--- ", "--- \t"]) {
+      expect(splitFrontmatter(document("---", "name: demo", closing, "body"))).toEqual({ meta: { name: "demo" }, body: "body" });
+      expect(splitFrontmatter(document("---", "name: demo", closing))).toEqual({ meta: { name: "demo" }, body: "" });
+    }
+  });
+}
+
+test("a document without a closing line is all body", () => {
+  const text = "---\nname: demo\n---text\nbody";
+  expect(splitFrontmatter(text)).toEqual({ meta: {}, body: text });
 });

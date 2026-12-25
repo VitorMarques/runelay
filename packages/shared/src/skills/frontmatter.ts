@@ -1,5 +1,5 @@
 export const splitFrontmatter = (text: string): { meta: Record<string, unknown>; body: string } => {
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[^\S\n]*(?:\n|$)/);
   if (!match) return { meta: {}, body: text };
   try {
     const meta = Bun.YAML.parse(match[1] ?? "");
