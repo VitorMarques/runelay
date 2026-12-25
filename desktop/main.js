@@ -49,6 +49,9 @@ const originFor = (port) => `http://127.0.0.1:${port}`;
 const HEALTH_TIMEOUT_MS = 20_000;
 const PROBE_TIMEOUT_MS = 6_000;
 const STOP_TIMEOUT_MS = 5_000;
+const REVEAL_AFTER_MS = 1_000;
+const LOAD_LIMIT_MS = 15_000;
+const LOAD_TIMED_OUT = -7;
 const HANDOFF_TIMEOUT_MS = 4_000;
 const FADE_MS = 220;
 const FADE_STEPS = 12;
@@ -133,6 +136,7 @@ let reconnectAttempt = 0;
 let reconnectTimer = null;
 let reconnectProbe = null;
 let probeLoading = false;
+let loadTimer = null;
 let chooserContext = { mode: "setup", focus: null };
 let handoff = null;
 let tray = null;
@@ -1140,7 +1144,7 @@ const openServerChooser = (mode, focus = null) => {
     if (target.id !== startActive) return relaunch();
     reconnectAttempt = 0;
     cancelReconnect();
-    if (window && !window.isDestroyed() && home) window.loadURL(home).catch(() => null);
+    if (window && !window.isDestroyed() && home) loadRemotePage(home);
   });
   own.loadFile(appFile("chooser", "index.html"));
 };
@@ -1361,11 +1365,23 @@ const cancelReconnect = () => {
   probeLoading = false;
 };
 
+const loadRemotePage = async (url) => {
+  clearTimeout(loadTimer);
+  const timer = setTimeout(() => {
+    if (!window || window.isDestroyed()) return;
+    window.webContents.stop();
+    promptRemoteFailure(null, LOAD_TIMED_OUT, "", url, true);
+  }, LOAD_LIMIT_MS);
+  loadTimer = timer;
+  await window.loadURL(url).catch(() => null);
+  clearTimeout(timer);
+};
+
 const loadWhenHealthy = async (target, signal) => {
   if (!(await waitForHealth(home, signal))) return;
   if (!window || window.isDestroyed() || window.webContents.isLoadingMainFrame()) return;
   probeLoading = true;
-  await window.loadURL(target).catch(() => null);
+  await loadRemotePage(target);
   probeLoading = false;
 };
 
@@ -1377,7 +1393,7 @@ const scheduleReconnect = (failedUrl) => {
   reconnectProbe = new AbortController();
   reconnectTimer = setTimeout(() => {
     cancelReconnect();
-    if (window && !window.isDestroyed()) window.loadURL(retryTarget(failedUrl)).catch(() => null);
+    if (window && !window.isDestroyed()) loadRemotePage(retryTarget(failedUrl));
   }, delay);
   loadWhenHealthy(retryTarget(failedUrl), reconnectProbe.signal);
   return true;
@@ -1403,7 +1419,7 @@ const promptRemoteFailure = async (_event, code, _description, failedUrl, isMain
     detail: text().unreachable.detail(activeServer().name, home),
   });
   failurePromptOpen = false;
-  if (response === 0) return window?.loadURL(retryTarget(failedUrl)).catch(() => null);
+  if (response === 0) return window ? loadRemotePage(retryTarget(failedUrl)) : undefined;
   if (response === 1) return openServerChooser("switch");
   app.quit();
 };
@@ -1438,15 +1454,24 @@ const createWindow = async (url) => {
   };
   window.webContents.on("will-navigate", keepInside);
   window.webContents.on("will-redirect", keepInside);
-  window.once("ready-to-show", () => {
-    if (handoff) return handoff.ready.resolve();
+  let revealed = false;
+  let revealTimer = null;
+  const reveal = () => {
+    if (revealed) return;
+    revealed = true;
     window?.show();
     focusApp();
+  };
+  window.once("ready-to-show", () => {
+    if (handoff) return handoff.ready.resolve();
+    reveal();
   });
   window.on("show", applyDock);
   window.on("hide", applyDock);
   window.on("closed", () => {
     window = null;
+    clearTimeout(revealTimer);
+    clearTimeout(loadTimer);
     cancelReconnect();
     applyDock();
     const others = BrowserWindow.getAllWindows().filter((entry) => entry !== panel && !entry.isDestroyed() && entry.isVisible());
@@ -1455,11 +1480,15 @@ const createWindow = async (url) => {
   if (activeServer().kind !== "remote") return window.loadURL(url);
   window.webContents.on("did-fail-load", promptRemoteFailure);
   window.webContents.on("did-navigate", (_event, _url, httpResponseCode) => {
+    clearTimeout(loadTimer);
     if (httpResponseCode <= 0 || (probeLoading && httpResponseCode >= 500)) return;
     reconnectAttempt = 0;
     cancelReconnect();
   });
-  await window.loadURL(url).catch(() => null);
+  revealTimer = setTimeout(() => {
+    if (!handoff) reveal();
+  }, REVEAL_AFTER_MS);
+  await loadRemotePage(url);
 };
 
 const dropHandoff = () => {
