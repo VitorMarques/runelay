@@ -183,7 +183,7 @@ export const findMemory = (
                SELECT to_slug FROM memory_links WHERE organization_id = m.organization_id AND from_slug = m.slug
                ORDER BY to_slug)) AS links,
              (SELECT json_group_array(from_slug) FROM (
-               SELECT l.from_slug FROM memory_links l
+               SELECT l.from_slug FROM memory_links l INDEXED BY memory_links_to
                JOIN memories f ON f.organization_id = l.organization_id AND f.slug = l.from_slug
                WHERE l.organization_id = m.organization_id AND l.to_slug = m.slug AND ${memoryVisibleTo("f")}
                ORDER BY l.from_slug)) AS backlinks,
