@@ -30,7 +30,7 @@
 
 ### Desktop
 
-- Skill sync groups uploads by size as well as count. A skill that is too large to upload is named in the tray and is only tried again after it changes, and the other skills keep syncing.
+- Skill sync groups uploads by size as well as count. A skill larger than 25 MB is sent on its own, so servers with a higher import limit accept it. If the server refuses its size, the tray names the skill and it is only tried again after it changes, while the other skills keep syncing.
 
 ### Memory
 

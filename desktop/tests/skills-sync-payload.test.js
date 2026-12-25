@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
+import * as http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,7 +14,12 @@ mock.module("node:fs", () => ({
     return { on: () => {}, close: () => listeners.delete(directory) };
   },
 }));
-const { createSkillSync, encodePayload, encodeSkill, fitsPayload, packBatches } = await import("../skills-sync.js");
+let sizeCheck = null;
+mock.module("node:http", () => ({
+  ...http,
+  request: (url, options) => sizeCheck?.(url, options) ?? http.request(url, options),
+}));
+const { createSkillSync, encodePayload, encodeSkill, packBatches } = await import("../skills-sync.js");
 
 const LIMIT = 25 * 1024 * 1024;
 const FILE_BYTES = 200 * 1024;
@@ -76,6 +83,7 @@ const slugsOf = ({ skills }) => skills.map(({ slug }) => slug);
 beforeEach(() => {
   requests = [];
   statuses = [];
+  sizeCheck = null;
   respond = ({ bytes }) => (bytes > LIMIT ? 413 : 200);
   globalThis.fetch = async (_url, { body }) => {
     const request = { bytes: Buffer.byteLength(body), skills: JSON.parse(body).skills };
@@ -107,11 +115,12 @@ const skillOfBytes = (bytes) => {
   return { ...empty, body: "x".repeat(bytes - Buffer.byteLength(JSON.stringify({ skills: [empty] }))) };
 };
 
-test("a payload at the limit fits and one more byte does not", () => {
+test("a skill over the grouping size travels alone and after the others", () => {
   const exact = encodeSkill(skillOfBytes(LIMIT));
+  const over = encodeSkill(skillOfBytes(LIMIT + 1));
+  const small = encodeSkill(skillOfBytes(1_000));
   expect(Buffer.byteLength(encodePayload([exact]))).toBe(LIMIT);
-  expect(fitsPayload(exact)).toBe(true);
-  expect(fitsPayload(encodeSkill(skillOfBytes(LIMIT + 1)))).toBe(false);
+  expect(packBatches([over, small, small])).toEqual([[small, small], [over]]);
 });
 
 test("batches measure escaped UTF-8 JSON, keep every skill whole and cap at 20 skills", () => {
@@ -136,22 +145,68 @@ test("two skills that share a batch over the limit go in separate requests", () 
   expect(packBatches([half, other])).toHaveLength(2);
 });
 
-test("an oversized skill is reported without uploads or retries while the others sync", async () => {
+test("the default limit refuses an oversized skill once while the others sync", async () => {
   const root = startSync("oversized");
   writeSkill(root, "big", 128);
   writeSkill(root, "small", 1);
   expect(await flush()).toMatchObject({ ok: false, tooLarge: ["big"] });
-  expect(requests.map(slugsOf)).toEqual([["small"]]);
+  expect(requests.map(slugsOf)).toEqual([["small"], ["big"]]);
   expect(scheduled).toBeNull();
-  expect(requests).toHaveLength(1);
 
   writeSkill(root, "small", 2);
   expect(await flush()).toMatchObject({ ok: false, tooLarge: ["big"] });
+  expect(requests).toHaveLength(3);
 
   writeSkill(root, "big", 100);
   expect(await flush()).toMatchObject({ ok: true, count: 1 });
   expect(requests.at(-1).skills[0].files).toHaveLength(100);
-}, 20_000);
+});
+
+test("a server with a higher limit receives the oversized skill whole", async () => {
+  respond = ({ bytes }) => (bytes > 2 * LIMIT ? 413 : 200);
+  const root = startSync("higher-limit");
+  writeSkill(root, "big", 128);
+  writeSkill(root, "small", 1);
+  expect(await flush()).toMatchObject({ ok: true, count: 2 });
+  expect(requests.map(slugsOf)).toEqual([["small"], ["big"]]);
+  expect(requests[1].bytes).toBeGreaterThan(LIMIT);
+  expect(requests[1].skills[0].files).toHaveLength(128);
+});
+
+test("a temporary failure keeps the oversized skill in the queue", async () => {
+  respond = () => (requests.length === 1 ? 503 : 200);
+  const root = startSync("oversized-temporary");
+  writeSkill(root, "big", 128);
+  expect(await flush()).toMatchObject({ ok: false, message: "HTTP 503" });
+  expect(await flush(60_000)).toMatchObject({ ok: true, count: 1 });
+  expect(requests[1].skills[0].files).toHaveLength(128);
+});
+
+test.each([
+  ["response", { statusCode: 413 }, { tooLarge: ["big"] }, false],
+  ["response", { statusCode: 503 }, { message: "fetch failed" }, true],
+  ["error", new Error("offline"), { message: "fetch failed" }, true],
+])("a dropped upload is settled by the size check: %s %o", async (event, value, status, retries) => {
+  const checks = [];
+  sizeCheck = (_url, { headers }) => {
+    checks.push(headers["content-length"]);
+    return Object.assign(new EventEmitter(), {
+      destroy: () => {},
+      flushHeaders() {
+        this.emit(event, value);
+      },
+    });
+  };
+  globalThis.fetch = async () => {
+    throw new TypeError("fetch failed");
+  };
+  const root = startSync(`dropped-${value.statusCode ?? event}`);
+  writeSkill(root, "big", 128);
+  expect(await flush()).toMatchObject({ ok: false, ...status });
+  expect(scheduled !== null).toBe(retries);
+  expect(checks).toHaveLength(1);
+  expect(checks[0]).toBeGreaterThan(LIMIT);
+});
 
 test("removing the oversized skill clears the error", async () => {
   const root = startSync("removed");
@@ -160,8 +215,8 @@ test("removing the oversized skill clears the error", async () => {
   rmSync(join(root, "big"), { recursive: true });
   listeners.get(root)("rename", "big");
   expect(await flush()).toMatchObject({ ok: true, count: 0 });
-  expect(requests).toHaveLength(0);
-}, 20_000);
+  expect(requests).toHaveLength(1);
+});
 
 test("a server with a lower limit isolates the skill it refuses", async () => {
   respond = ({ bytes }) => (bytes > 300 * 1024 ? 413 : 200);

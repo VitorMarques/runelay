@@ -1,11 +1,14 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { join, relative, sep } from "node:path";
 
 const DEBOUNCE_MS = 5_000;
 const RETRY_MS = 60_000;
 const PUSH_TIMEOUT_MS = 30_000;
+const SIZE_CHECK_TIMEOUT_MS = 5_000;
 const BATCH_SIZE = 20;
-const PAYLOAD_MAX_BYTES = 25 * 1024 * 1024;
+const PAYLOAD_TARGET_BYTES = 25 * 1024 * 1024;
 const PAYLOAD_PREFIX = '{"skills":[';
 const PAYLOAD_SUFFIX = "]}";
 const PAYLOAD_ENVELOPE_BYTES = PAYLOAD_PREFIX.length + PAYLOAD_SUFFIX.length;
@@ -139,16 +142,16 @@ export const encodeSkill = (skill) => {
   return { slug: skill.slug, json, bytes: Buffer.byteLength(json) };
 };
 
-export const fitsPayload = ({ bytes }) => PAYLOAD_ENVELOPE_BYTES + bytes <= PAYLOAD_MAX_BYTES;
+const fitsPayload = ({ bytes }) => PAYLOAD_ENVELOPE_BYTES + bytes <= PAYLOAD_TARGET_BYTES;
 
 export const encodePayload = (items) => `${PAYLOAD_PREFIX}${items.map(({ json }) => json).join(",")}${PAYLOAD_SUFFIX}`;
 
 export const packBatches = (items) => {
   const batches = [];
   let total = 0;
-  for (const item of items) {
+  for (const item of [...items.filter(fitsPayload), ...items.filter((item) => !fitsPayload(item))]) {
     const current = batches.at(-1);
-    if (current && current.length < BATCH_SIZE && total + 1 + item.bytes <= PAYLOAD_MAX_BYTES) {
+    if (current && current.length < BATCH_SIZE && total + 1 + item.bytes <= PAYLOAD_TARGET_BYTES) {
       current.push(item);
       total += 1 + item.bytes;
       continue;
@@ -159,15 +162,35 @@ export const packBatches = (items) => {
   return batches;
 };
 
-const pushBatch = async ({ url, apiKey }, items) => {
-  const response = await fetch(`${url}/v1/skills/import`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    body: encodePayload(items),
-    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+const isSizeRefused = (url, headers, bytes) =>
+  new Promise((resolve) => {
+    const open = url.startsWith("https:") ? httpsRequest : httpRequest;
+    const request = open(url, {
+      method: "POST",
+      agent: false,
+      headers: { ...headers, "content-length": bytes },
+      signal: AbortSignal.timeout(SIZE_CHECK_TIMEOUT_MS),
+    });
+    const finish = (refused) => {
+      resolve(refused);
+      request.destroy();
+    };
+    request.on("response", ({ statusCode }) => finish(statusCode === HTTP_PAYLOAD_TOO_LARGE));
+    request.on("error", () => finish(false));
+    request.flushHeaders();
   });
+
+const pushBatch = async ({ url, apiKey }, items) => {
+  const target = `${url}/v1/skills/import`;
+  const headers = { "content-type": "application/json", authorization: `Bearer ${apiKey}` };
+  const body = encodePayload(items);
+  const signal = AbortSignal.timeout(PUSH_TIMEOUT_MS);
+  const response = await fetch(target, { method: "POST", headers, body, signal }).catch(async (error) => {
+    if (await isSizeRefused(target, headers, Buffer.byteLength(body))) return null;
+    throw error;
+  });
+  if (!response || response.status === HTTP_PAYLOAD_TOO_LARGE) return false;
   const payload = await response.json().catch(() => null);
-  if (response.status === HTTP_PAYLOAD_TOO_LARGE) return false;
   if (!response.ok || !payload || payload.error) {
     throw new Error(payload?.error?.message ?? `${url} respondeu HTTP ${response.status}`);
   }
@@ -255,8 +278,7 @@ export const createSkillSync = ({ directories, connection, onStatus, log }) => {
           return [];
         }
       });
-      for (const item of items) if (!fitsPayload(item)) onTooLarge(item);
-      for (const group of packBatches(items.filter(fitsPayload))) {
+      for (const group of packBatches(items)) {
         await pushItems(connection, group, { onSent, onTooLarge });
       }
       if (tooLarge.size > 0) {
