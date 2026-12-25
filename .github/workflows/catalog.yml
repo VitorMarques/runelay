@@ -40,6 +40,8 @@ jobs:
             /catalog/community/
       - name: Set up bun and install dependencies
         uses: ./.github/actions/setup
+        with:
+          scope: api
       - name: Validate and probe the entries with the base branch scripts
         id: review
         continue-on-error: true

@@ -19,7 +19,17 @@ bun run typecheck
 bun test
 ```
 
-CI runs the same three steps on every pull request.
+CI selects checks by changed paths. Shared packages, dependency manifests, the lockfile and CI setup changes trigger both app typechecks. Catalog data runs through the API tests. Desktop changes run the desktop suite.
+
+For a focused check in a fresh worktree, use the commands for the area you are changing.
+
+| Area | Install from the root | Check |
+| --- | --- | --- |
+| Lint | `bun install --frozen-lockfile --filter '!@runelay/*'` | `bunx biome ci .` |
+| API tests | `bun install --frozen-lockfile --filter @runelay/api` | `cd apps/api && bun run test` |
+| Desktop tests | Bun and Node.js 24 | `cd desktop && bun test` |
+
+After a full install, use `bun --filter @runelay/api typecheck` or `bun --filter @runelay/web typecheck` for a single app. Run `bun run typecheck` for shared changes.
 
 ## Pull requests
 

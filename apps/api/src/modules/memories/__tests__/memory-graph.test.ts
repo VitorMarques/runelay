@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:t
 import type { MemoryGraphView } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { describeGraph } from "@/modules/memories/repositories/memory.repository";
+import { createAccount } from "../../../../test/account-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 
 let owner: TestAccount;
@@ -14,7 +15,7 @@ const create = (account: TestAccount, json: Record<string, unknown>) =>
 beforeAll(async () => {
   resetDatabase();
   owner = await signUp("Graph Owner");
-  stranger = await signUp("Graph Stranger");
+  stranger = await createAccount("Graph Stranger");
   ownerKey = (await createApiKey(owner)).key;
   await create(owner, { slug: "hub", name: "Hub", type: "project", body: "[[leaf-a]] [[leaf-b]] [[ghost]]" });
   await create(owner, { slug: "leaf-a", name: "Leaf A", type: "reference", body: "[[hub]]", pinned: true });
