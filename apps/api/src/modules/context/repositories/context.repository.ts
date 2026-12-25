@@ -54,7 +54,7 @@ const listFolderMemories = (
            WHERE m.organization_id = ? AND ${memoryVisibleTo("m")} AND ${folderScope("m")}
            ORDER BY m.pinned DESC, m.updated_at DESC LIMIT ?`,
         )
-        .all(viewerId, organizationId, viewerId, folderId, folderId, limit),
+        .all(viewerId, organizationId, viewerId, folderId, organizationId, folderId, limit),
     "STORAGE_FAILED",
   );
 
@@ -71,7 +71,7 @@ export const searchContext = (
   if (folderId && !match) return listFolderMemories(organizationId, folderId, limit, viewerId);
   if (!match) return ok([]);
   const memoryHits = folderId ? `${MEMORY_HITS} AND ${folderScope("m")}` : MEMORY_HITS;
-  const memoryParams = folderId ? [folderId, folderId] : [];
+  const memoryParams = folderId ? [folderId, organizationId, folderId] : [];
   const parts = [...(kind !== "skill" ? [memoryHits] : []), ...(kind !== "memory" && !folderId ? [SKILL_HITS] : [])];
   const params: SQLQueryBindings[] = parts.flatMap((part) => [
     ...(part === memoryHits ? [viewerId] : []),
