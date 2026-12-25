@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { env } from "@/config/env";
 import { connectMcpRemote, connectStdio, loadConnection } from "@/modules/connectors/clients/mcp.client";
@@ -127,6 +128,27 @@ describe("connectMcpRemote", () => {
     const result = await remote("/nowhere");
     expect(result.error?.code).toBe("CONNECTION_FAILED");
     expect(result.error?.message).toContain("Streamable HTTP error");
+  });
+
+  test.each([
+    ["/sse-locked", "NEEDS_AUTH"],
+    ["/sse-dropped", "CONNECTION_FAILED"],
+  ] as const)("closes the failed SSE fallback on %s and keeps %s when closing also fails", async (path, code) => {
+    const closeTransport = SSEClientTransport.prototype.close;
+    const close = spyOn(SSEClientTransport.prototype, "close").mockImplementation(async function (
+      this: SSEClientTransport,
+    ) {
+      await closeTransport.call(this);
+      throw new Error("close failed");
+    });
+    try {
+      const result = await remote(path);
+      expect(result.error?.code).toBe(code);
+      expect(result.error?.message).not.toContain("close failed");
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      close.mockRestore();
+    }
   });
 });
 
