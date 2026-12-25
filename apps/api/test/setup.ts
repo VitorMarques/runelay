@@ -1,9 +1,16 @@
-import { mkdtempSync } from "node:fs";
+import { afterAll } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const temporaryRoot = mkdtempSync(join(tmpdir(), "runelay-test-"));
+afterAll(() => rmSync(temporaryRoot, { recursive: true, force: true }));
+
+process.env.TMPDIR = temporaryRoot;
+process.env.TEMP = temporaryRoot;
+process.env.TMP = temporaryRoot;
 process.env.RUNELAY_SECRET = "test-secret-0123456789abcdef0123456789abcdef";
-process.env.RUNELAY_DATA = mkdtempSync(join(tmpdir(), "runelay-test-"));
+process.env.RUNELAY_DATA = join(temporaryRoot, "data");
 process.env.RUNELAY_SETUP_TOKEN = "test-setup-token-0123";
 process.env.PUBLIC_URL = "http://localhost:4312";
 process.env.ALLOW_SIGNUP = "true";
