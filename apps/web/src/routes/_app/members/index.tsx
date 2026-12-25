@@ -1,6 +1,6 @@
 import { UserAdd01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { TEAM_ENTRY_STATUSES, type TeamEntryStatus } from "@runelay/shared";
+import { INVITATION_LABEL_MAX, TEAM_ENTRY_STATUSES, type TeamEntryStatus } from "@runelay/shared";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -19,7 +19,7 @@ import { MemberTable } from "@/modules/teams/components/member-table";
 import { useCan } from "@/modules/teams/hooks/use-can";
 
 const validateSearch = searchValidator((search: RawSearch) => ({
-  q: searchString(search.q),
+  q: searchString(search.q)?.slice(0, INVITATION_LABEL_MAX),
   status: searchEnum(TEAM_ENTRY_STATUSES, search.status),
 }));
 

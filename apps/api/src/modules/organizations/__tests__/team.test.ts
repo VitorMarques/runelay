@@ -15,7 +15,16 @@ import { signIn, signUpRequest, uniqueEmail } from "../../../../test/auth-helper
 import { withQueryFaultAsync } from "../../../../test/db-fault-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 import { withEnv } from "../../../../test/sources-helpers";
-import { accept, cookieOf, invite, invitesOf, joinTeam, teamOf, tokenOf } from "../../../../test/team-helpers";
+import {
+  accept,
+  changeRole,
+  cookieOf,
+  invite,
+  invitesOf,
+  joinTeam,
+  teamOf,
+  tokenOf,
+} from "../../../../test/team-helpers";
 
 let owner: TestAccount;
 let admin: TestAccount;
@@ -27,9 +36,6 @@ const members = async (account: TestAccount) =>
 
 const memberIdOf = async (account: TestAccount) =>
   (await members(owner)).find((row) => row.userId === account.userId)?.id ?? "";
-
-const changeRole = (actor: TestAccount, memberId: string, role: string) =>
-  call(`/v1/organizations/members/${memberId}`, { method: "PATCH", cookie: actor.cookie, json: { role } });
 
 const removeMember = (actor: TestAccount, memberId: string) =>
   call(`/v1/organizations/members/${memberId}`, { method: "DELETE", cookie: actor.cookie });
@@ -505,12 +511,13 @@ describe("sign up through an invitation", () => {
 
   test("an expired invite does not open signup", async () => {
     restores.push(withEnv("ALLOW_SIGNUP", false));
-    const { data } = await invite(owner);
-    db.query("UPDATE organization_invites SET expires_at = ? WHERE id = ?").run(
-      new Date(Date.now() - 1000).toISOString(),
-      data.id,
-    );
-    const response = await signUpRequest(uniqueEmail("expired"), { [INVITE_TOKEN_HEADER]: tokenOf(data.link) });
-    expect(response.status).toBe(403);
+    const email = uniqueEmail("expired");
+    const { data } = await invite(owner, "member", undefined, email);
+    const headers = { [INVITE_TOKEN_HEADER]: tokenOf(data.link) };
+    const setExpiry = db.query("UPDATE organization_invites SET expires_at = ? WHERE id = ?");
+    setExpiry.run(new Date(Date.now() - 1000).toISOString(), data.id);
+    expect((await signUpRequest(email, headers)).status).toBe(403);
+    setExpiry.run(data.expiresAt, data.id);
+    expect((await signUpRequest(email, headers)).status).toBe(200);
   });
 });

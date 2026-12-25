@@ -349,7 +349,8 @@ export const upsertSkills = (
         "SELECT path, content FROM skill_files WHERE organization_id = ? AND skill_slug = ?",
       );
       const upsert = db.query(
-        `INSERT INTO skills (organization_id, slug, name, description, body, enabled) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO skills (organization_id, slug, name, description, body, enabled, owner_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(organization_id, slug) DO UPDATE SET
            name = excluded.name, description = excluded.description, body = excluded.body,
            enabled = excluded.enabled, updated_at = ${SQL_NOW}`,
@@ -370,11 +371,20 @@ export const upsertSkills = (
           unchanged.push(skill.slug);
           continue;
         }
-        if (isStoredNewer(current?.updatedAt, skill.updatedAt)) {
+        const exposesPrivate = skill.visibility === "private" && current?.ownerId === null;
+        if (exposesPrivate || isStoredNewer(current?.updatedAt, skill.updatedAt)) {
           skipped.push(skill.slug);
           continue;
         }
-        upsert.run(organizationId, skill.slug, skill.name, skill.description, skill.body, skill.enabled ? 1 : 0);
+        upsert.run(
+          organizationId,
+          skill.slug,
+          skill.name,
+          skill.description,
+          skill.body,
+          skill.enabled ? 1 : 0,
+          ownerFor(skill.visibility, viewerId) ?? null,
+        );
         replaceFiles(organizationId, skill.slug, skill.files);
         syncSearch(organizationId, skill, current !== null);
       }

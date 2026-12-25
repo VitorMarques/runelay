@@ -20,6 +20,7 @@ import {
   BRIEF_MEMORY_TITLE,
   BRIEF_NAME_MAX_CHARS,
   BRIEF_PINNED_TITLE,
+  BRIEF_PINNED_TRUNCATED,
   BRIEF_SKILL_TITLE,
   BRIEF_TITLE,
   BRIEF_TRUNCATED,
@@ -76,17 +77,6 @@ const briefName = (name: string) => briefField(name, BRIEF_NAME_MAX_CHARS);
 
 const briefDescription = (description: string) => briefField(description, BRIEF_DESCRIPTION_MAX_CHARS);
 
-const renderPinned = (pinned: PinnedMemoryRow[]) =>
-  pinned.length === 0
-    ? ""
-    : [
-        BRIEF_PINNED_TITLE,
-        ...pinned.map(({ slug, name, description }) => {
-          const summary = briefDescription(description);
-          return `- **${briefName(name)}** (\`${slug}\`)${summary ? `: ${summary}` : ""}`;
-        }),
-      ].join("\n");
-
 const fitLines = (title: string, lines: string[], budget: number, truncated = BRIEF_TRUNCATED) => {
   const kept: string[] = [title];
   let used = title.length + 1;
@@ -99,6 +89,30 @@ const fitLines = (title: string, lines: string[], budget: number, truncated = BR
     used += line.length + 1;
   }
   return kept.join("\n");
+};
+
+const pinnedLines = (pinned: PinnedMemoryRow[]) =>
+  pinned.map(({ slug, name, description }) => {
+    const summary = briefDescription(description);
+    const compact = `- **${briefName(name)}** (\`${slug}\`)`;
+    return { compact, full: summary ? `${compact}: ${summary}` : compact };
+  });
+
+const renderPinned = (pinned: PinnedMemoryRow[], budget: number) => {
+  if (pinned.length === 0) return "";
+  const lines = pinnedLines(pinned);
+  const complete = [BRIEF_PINNED_TITLE, ...lines.map(({ full }) => full)].join("\n");
+  if (complete.length <= budget) return complete;
+  const compactLines = lines.map(({ compact }) => compact);
+  let spare = budget - [BRIEF_PINNED_TITLE, ...compactLines, BRIEF_PINNED_TRUNCATED].join("\n").length;
+  if (spare < 0) return fitLines(BRIEF_PINNED_TITLE, compactLines, budget, BRIEF_PINNED_TRUNCATED);
+  const fitted = lines.map(({ compact, full }) => {
+    const extra = full.length - compact.length;
+    if (extra > spare) return compact;
+    spare -= extra;
+    return full;
+  });
+  return [BRIEF_PINNED_TITLE, ...fitted, BRIEF_PINNED_TRUNCATED].join("\n");
 };
 
 const memoryLine = (memory: MemoryIndexRow) => {
@@ -220,15 +234,20 @@ export const buildBrief = (
     return ok({ client, markdown, pinnedCount: 0, skillCount: 0 });
   }
   const hint = folderHint(folders, BRIEF_FOLDER_LIST_BUDGET);
-  const head = [BRIEF_TITLE, renderPinned(pinned), hint].filter(Boolean).join("\n\n");
   const pointToSkills = skills.length > 0 && requestedClient === "claude";
   const listSkills = skills.length > 0 && !pointToSkills;
   const footer = [BRIEF_FOOTER, folders.length ? BRIEF_FOLDER_HINT : "", pointToSkills ? BRIEF_CLAUDE_SKILL_HINT : ""]
     .filter(Boolean)
     .join("\n");
+  const memoryFloor = index.memories.length ? fitLines(BRIEF_MEMORY_TITLE, [BRIEF_TRUNCATED], 0).length : 0;
+  const skillFloor = listSkills ? fitLines(BRIEF_SKILL_TITLE, [BRIEF_TRUNCATED], 0).length : 0;
+  const fixed = [BRIEF_TITLE, hint, footer].join("\n\n").length + memoryFloor + skillFloor + 8;
+  const head = [BRIEF_TITLE, renderPinned(pinned, BRIEF_MAX_CHARS - fixed), hint].filter(Boolean).join("\n\n");
   const budget = Math.max(0, BRIEF_MAX_CHARS - head.length - footer.length - 8);
   const memoryBudget = Math.floor(budget * (listSkills ? BRIEF_MEMORY_SHARE : 1));
-  const memorySection = index.memories.length ? renderMemories(index.memories, index.folders, memoryBudget) : "";
+  const grouped = index.memories.length ? renderMemories(index.memories, index.folders, memoryBudget) : "";
+  const memorySection =
+    grouped.length > budget - skillFloor ? renderMemories(index.memories, [], budget - skillFloor) : grouped;
   const skillBudget = budget - memorySection.length;
   const skillSection = listSkills ? fitLines(BRIEF_SKILL_TITLE, skillLines(skills), skillBudget) : "";
   const markdown = [head, memorySection, skillSection, footer].filter(Boolean).join("\n\n");

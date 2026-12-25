@@ -90,6 +90,7 @@ export const sourcesMessages: MessagesShape<typeof ptBR> = {
   },
   fields: {
     command: "Command",
+    unclosedQuote: "Close the quotes in the command.",
     specPlaceholder: "https://api.example.com/openapi.json",
     baseUrlHint: "Optional. Without it, the spec's own URL is used.",
     env: "Environment variables",

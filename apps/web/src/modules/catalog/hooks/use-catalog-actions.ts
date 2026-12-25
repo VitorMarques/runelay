@@ -55,7 +55,7 @@ export const useCatalogActions = (connector: CatalogConnectorView) => {
     mutationKey: INSTALL_MUTATION_KEY,
     mutationFn: async ({ tab, token }: { tab: Window | null; token?: string }) => {
       const source = await installConnector(connector.id, token);
-      const redirecting = tab ? await redirectToLogin(source.name, tab) : false;
+      const redirecting = connector.auth === "oauth" && (await redirectToLogin(source.name, tab));
       return { source, redirecting };
     },
     onMutate: () => markInstalled(true),

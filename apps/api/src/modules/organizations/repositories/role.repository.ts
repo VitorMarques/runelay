@@ -54,6 +54,18 @@ export const findRoleRow = (organizationId: string, id: string): Result<RoleRow 
   return row.error ? row : ok(row.data);
 };
 
+export const countRoleRows = (organizationId: string, ids: string[]): Result<number> =>
+  attemptSync(
+    () =>
+      db
+        .query<{ total: number }, [string, string]>(
+          `SELECT COUNT(*) AS total FROM organization_roles
+           WHERE organization_id = ? AND id IN (SELECT value FROM json_each(?))`,
+        )
+        .get(organizationId, JSON.stringify(ids))?.total ?? 0,
+    "STORAGE_FAILED",
+  );
+
 export const findCountedRoleRow = (organizationId: string, id: string): Result<CountedRoleRow | null> =>
   attemptSync(
     () =>

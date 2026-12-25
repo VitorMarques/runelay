@@ -118,7 +118,7 @@ export const memoryBodies = (
       );
 
 const PINNED_SQL = `SELECT slug, name, description FROM memories
-  WHERE organization_id = ? AND pinned = 1 AND ${memoryVisibleTo("memories")} ORDER BY name`;
+  WHERE organization_id = ? AND pinned = 1 AND ${memoryVisibleTo("memories")} ORDER BY name, slug`;
 
 export const listPinnedMemories = (organizationId: string, viewerId: string | null = null): Result<PinnedMemoryRow[]> =>
   attemptSync(

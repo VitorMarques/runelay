@@ -33,6 +33,7 @@ define("navigator", { language: "pt-BR" });
 define("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
 
 mock.module("../i18n/dictionary", () => ({
+  DICTIONARIES: {},
   loadDictionary: async (locale: string) => {
     if (locale === "en" && rejectEnglish) throw new Error("offline");
   },
