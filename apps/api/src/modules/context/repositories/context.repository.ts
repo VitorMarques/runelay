@@ -1,12 +1,5 @@
 import type { SQLQueryBindings } from "bun:sqlite";
-import {
-  attemptSync,
-  type ContextHitView,
-  type ContextSearchInput,
-  type MemoryFolderView,
-  ok,
-  type Result,
-} from "@runelay/shared";
+import { attemptSync, type ContextHitView, type ContextSearchInput, ok, type Result } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { SNIPPET_TOKENS } from "@/modules/context/constants/context.constants";
 import type {
@@ -15,15 +8,18 @@ import type {
   PinnedMemoryRow,
   SkillIndexRow,
 } from "@/modules/context/types/context.types";
-import { FOLDER_LIST_SQL, folderScope } from "@/modules/memory-folders/constants/memory-folder.constants";
+import { folderScope } from "@/modules/memory-folders/constants/memory-folder.constants";
+import { readFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
 import { resolveMemoryFolder } from "@/modules/memory-folders/services/memory-folder.service";
+import { folderVisibleTo, memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
 import { toFtsQuery } from "@/shared/utils/fts-query";
 import { visibleTo } from "@/shared/utils/visibility";
 
-const MEMORY_DETAILS = `m.type, m.folder_id AS folderId,
+const MEMORY_DETAILS = `m.type, f.id AS folderId,
     CASE WHEN p.id IS NULL THEN f.name ELSE p.name || ' / ' || f.name END AS folder, m.updated_at AS updatedAt`;
 
 const MEMORY_FOLDER_JOIN = `LEFT JOIN memory_folders f ON f.organization_id = m.organization_id AND f.id = m.folder_id
+    AND ${folderVisibleTo("f")}
   LEFT JOIN memory_folders p ON p.organization_id = f.organization_id AND p.id = f.parent_id`;
 
 const HIT_COLUMNS = "kind, slug, name, description, snippet, type, folderId, folder, updatedAt";
@@ -35,7 +31,7 @@ const MEMORY_HITS = `SELECT 'memory' AS kind, memories_fts.slug, memories_fts.na
     memories_fts.rank AS rank
   FROM memories_fts CROSS JOIN memories m ON m.organization_id = memories_fts.organization_id AND m.slug = memories_fts.slug
   ${MEMORY_FOLDER_JOIN}
-  WHERE memories_fts MATCH ? AND memories_fts.rank MATCH '${FTS_RANK}' AND memories_fts.organization_id = ? AND ${visibleTo("m")}`;
+  WHERE memories_fts MATCH ? AND memories_fts.rank MATCH '${FTS_RANK}' AND memories_fts.organization_id = ? AND ${memoryVisibleTo("m")}`;
 
 const SKILL_HITS = `SELECT 'skill' AS kind, skills_fts.slug, skills_fts.name, skills_fts.description,
     snippet(skills_fts, -1, '**', '**', '...', ${SNIPPET_TOKENS}) AS snippet,
@@ -55,10 +51,10 @@ const listFolderMemories = (
         .query<ContextHitView, SQLQueryBindings[]>(
           `SELECT 'memory' AS kind, m.slug, m.name, m.description, '' AS snippet, ${MEMORY_DETAILS}
            FROM memories m ${MEMORY_FOLDER_JOIN}
-           WHERE m.organization_id = ? AND ${visibleTo("m")} AND ${folderScope("m")}
+           WHERE m.organization_id = ? AND ${memoryVisibleTo("m")} AND ${folderScope("m")}
            ORDER BY m.pinned DESC, m.updated_at DESC LIMIT ?`,
         )
-        .all(organizationId, viewerId, folderId, folderId, limit),
+        .all(viewerId, organizationId, viewerId, folderId, folderId, limit),
     "STORAGE_FAILED",
   );
 
@@ -67,7 +63,7 @@ export const searchContext = (
   { query, kind, limit, folder }: ContextSearchInput,
   viewerId: string | null = null,
 ): Result<ContextHitView[]> => {
-  const scope = folder ? resolveMemoryFolder(organizationId, folder) : null;
+  const scope = folder ? resolveMemoryFolder(organizationId, folder, viewerId) : null;
   if (scope?.error) return scope;
   const folderId = scope?.data?.id;
   const match = toFtsQuery(query, "OR");
@@ -78,6 +74,7 @@ export const searchContext = (
   const memoryParams = folderId ? [folderId, folderId] : [];
   const parts = [...(kind !== "skill" ? [memoryHits] : []), ...(kind !== "memory" && !folderId ? [SKILL_HITS] : [])];
   const params: SQLQueryBindings[] = parts.flatMap((part) => [
+    ...(part === memoryHits ? [viewerId] : []),
     match,
     organizationId,
     viewerId,
@@ -99,24 +96,29 @@ export const searchContext = (
   );
 };
 
-export const memoryBodies = (organizationId: string, slugs: string[]): Result<Map<string, string>> =>
+export const memoryBodies = (
+  organizationId: string,
+  slugs: string[],
+  viewerId: string | null = null,
+): Result<Map<string, string>> =>
   slugs.length === 0
     ? ok(new Map())
     : attemptSync(
         () =>
           new Map(
             db
-              .query<{ slug: string; body: string }, string[]>(
-                `SELECT slug, body FROM memories WHERE organization_id = ? AND slug IN (${slugs.map(() => "?").join(", ")})`,
+              .query<{ slug: string; body: string }, (string | null)[]>(
+                `SELECT slug, body FROM memories WHERE organization_id = ? AND slug IN (${slugs.map(() => "?").join(", ")})
+                   AND ${memoryVisibleTo("memories")}`,
               )
-              .all(organizationId, ...slugs)
+              .all(organizationId, ...slugs, viewerId)
               .map(({ slug, body }) => [slug, body]),
           ),
         "STORAGE_FAILED",
       );
 
 const PINNED_SQL = `SELECT slug, name, description FROM memories
-  WHERE organization_id = ? AND pinned = 1 AND ${visibleTo("memories")} ORDER BY name`;
+  WHERE organization_id = ? AND pinned = 1 AND ${memoryVisibleTo("memories")} ORDER BY name`;
 
 export const listPinnedMemories = (organizationId: string, viewerId: string | null = null): Result<PinnedMemoryRow[]> =>
   attemptSync(
@@ -127,12 +129,12 @@ export const listPinnedMemories = (organizationId: string, viewerId: string | nu
 export const loadBriefSources = (organizationId: string, viewerId: string | null = null): Result<BriefSources> =>
   attemptSync(
     () => ({
-      folders: db.query<MemoryFolderView, (string | null)[]>(FOLDER_LIST_SQL).all(viewerId, organizationId),
+      folders: readFolders(organizationId, viewerId),
       pinned: db.query<PinnedMemoryRow, [string, string | null]>(PINNED_SQL).all(organizationId, viewerId),
       memories: db
         .query<MemoryIndexRow, [string, string | null]>(
           `SELECT slug, name, description, type, folder_id AS folderId FROM memories
-           WHERE organization_id = ? AND pinned = 0 AND ${visibleTo("memories")}
+           WHERE organization_id = ? AND pinned = 0 AND ${memoryVisibleTo("memories")}
            ORDER BY CASE type WHEN 'feedback' THEN 0 WHEN 'user' THEN 1 WHEN 'project' THEN 2 ELSE 3 END, updated_at DESC`,
         )
         .all(organizationId, viewerId),

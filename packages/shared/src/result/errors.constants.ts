@@ -9,6 +9,10 @@ export const ERROR_CATALOG = {
   SOURCE_NOT_FOUND: { status: 404, message: "Conexão não encontrada." },
   ORGANIZATION_REQUIRED: { status: 403, message: "Escolha uma organização para continuar." },
   FORBIDDEN: { status: 403, message: "Você não tem acesso a esta organização." },
+  ORGANIZATION_CHANGED: {
+    status: 409,
+    message: "Sua organização ativa mudou, então nada foi salvo. Confira a tela e tente de novo.",
+  },
   LAST_ORGANIZATION: { status: 409, message: "Esta é a sua única organização." },
   MEMBERS_WITHOUT_ORGANIZATION: {
     status: 409,
@@ -48,6 +52,11 @@ export const ERROR_CATALOG = {
     message: "O envio de estatísticas está desligado pelo ambiente deste servidor.",
   },
   UPSTREAM_FAILED: { status: 502, message: "O servidor do runelay respondeu com erro." },
+  MEMBER_NOT_FOUND: { status: 404, message: "Membro não encontrado nesta organização." },
+  OWNER_LOCKED: { status: 403, message: "O dono da organização não pode ser alterado nem removido." },
+  INVITATION_NOT_FOUND: { status: 404, message: "Convite não encontrado ou revogado." },
+  ROLE_NOT_FOUND: { status: 404, message: "Cargo não encontrado neste time." },
+  INVITATION_EXPIRED: { status: 410, message: "Este convite expirou. Peça um link novo a quem administra o time." },
   APPROVAL_REQUIRED: { status: 403, message: "Esta chamada precisa de aprovação humana." },
   POLICY_NOT_FOUND: { status: 404, message: "Política não encontrada." },
   APPROVAL_NOT_FOUND: { status: 404, message: "Pedido de aprovação não encontrado." },

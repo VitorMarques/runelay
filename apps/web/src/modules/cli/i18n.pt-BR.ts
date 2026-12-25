@@ -5,6 +5,7 @@ export const cliMessages = {
     typeCode: "Digite o código que o runelay login mostra no terminal.",
     codeLabel: "Código do terminal",
     continue: "Continuar",
+    organization: "Organização",
     code: "Código",
     ip: "Pedido do IP",
     app: "App",

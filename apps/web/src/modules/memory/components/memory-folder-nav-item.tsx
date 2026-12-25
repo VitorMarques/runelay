@@ -2,7 +2,7 @@ import { Delete02Icon, Folder01Icon, MoreHorizontalIcon, PencilEdit02Icon } from
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { MemoryFolderView } from "@runelay/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { m } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { type MouseEvent, useRef, useState } from "react";
 import { UI_SPRING } from "@/components/ui/display/spring";
 import { ConfirmPopover } from "@/components/ui/overlay/confirm-popover";
@@ -12,7 +12,10 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { FOLDER_ICON_CLASS } from "@/modules/memory/constants/memory-folder.constants";
 import { isDraftFolder, useMemoryFolderActions } from "@/modules/memory/hooks/use-memory-folder-actions";
+import { findFolder, isRestrictedRoot } from "@/modules/memory/utils/memory-folders";
+import { useCan } from "@/modules/teams/hooks/use-can";
 import { MemoryFolderDialog } from "./memory-folder-dialog";
+import { MemoryFolderLock } from "./memory-folder-lock";
 
 interface MemoryFolderNavItemProps {
   id: string;
@@ -43,6 +46,7 @@ export function MemoryFolderNavItem({
 }: MemoryFolderNavItemProps) {
   const t = useT();
   const navigate = useNavigate();
+  const canRestrict = useCan("roles.manage");
   const { remove } = useMemoryFolderActions();
   const moreRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -50,7 +54,10 @@ export function MemoryFolderNavItem({
   const [confirming, setConfirming] = useState(false);
   const active = activeFolder === id;
   const next = active ? undefined : id;
-  const withMenu = manageable && folder !== undefined && !isDraftFolder(folder.id);
+  const editable = manageable || (canRestrict && folder?.parentId === null);
+  const withMenu = editable && folder !== undefined && !isDraftFolder(folder.id);
+  const deleteLocked = isRestrictedRoot(folder);
+  const restrictedParent = folder?.roleIds ? findFolder(folders, folder.parentId) : undefined;
 
   const openMenu = (event: MouseEvent) => {
     if (!withMenu) return;
@@ -89,6 +96,7 @@ export function MemoryFolderNavItem({
           )}
         />
         <span className="relative min-w-0 flex-1 truncate">{name}</span>
+        <AnimatePresence initial={false}>{folder?.roleIds && <MemoryFolderLock key="lock" />}</AnimatePresence>
         <span
           className={cn(
             "relative text-[11px] text-muted-foreground tabular-nums transition-opacity duration-200",
@@ -119,9 +127,21 @@ export function MemoryFolderNavItem({
           <DropdownMenuItem icon={PencilEdit02Icon} onSelect={() => setEditing(true)}>
             {t("memory.folders.edit")}
           </DropdownMenuItem>
-          <DropdownMenuItem icon={Delete02Icon} destructive onSelect={() => setConfirming(true)}>
-            {t("memory.folders.delete")}
-          </DropdownMenuItem>
+          {manageable && (
+            <DropdownMenuItem
+              icon={Delete02Icon}
+              destructive
+              disabled={deleteLocked}
+              onSelect={() => setConfirming(true)}
+            >
+              {t("memory.folders.delete")}
+            </DropdownMenuItem>
+          )}
+          {manageable && deleteLocked && (
+            <p className="px-2.5 pb-1.5 text-xs text-pretty text-muted-foreground">
+              {t("memory.folders.access.deleteLocked")}
+            </p>
+          )}
         </DropdownMenu>
       )}
       {withMenu && folder && (
@@ -131,7 +151,11 @@ export function MemoryFolderNavItem({
           anchorRef={moreRef}
           align="start"
           title={t("memory.folders.deleteTitle", { name: folder.name })}
-          description={t("memory.folders.deleteDescription")}
+          description={
+            restrictedParent
+              ? t("memory.folders.access.deleteChildDescription", { name: restrictedParent.name })
+              : t("memory.folders.deleteDescription")
+          }
           confirmLabel={t("memory.folders.delete")}
           onConfirm={() => {
             if (active) navigate({ to: "/memory", search: (prev) => ({ ...prev, folder: undefined }), replace: true });

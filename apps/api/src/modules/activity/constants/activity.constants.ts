@@ -10,4 +10,6 @@ export const ONBOARDING_STEPS: Omit<OnboardingStepView, "done">[] = [
 
 export const DAY_MS = 86_400_000;
 
+export const CHARS_PER_TOKEN = 4;
+
 export const RESERVED_SOURCES = { skills: "skills", memories: "memories", runelay: "runelay" } as const;
