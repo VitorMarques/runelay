@@ -57,4 +57,5 @@ interface InstallGithubSkillsInput {
 export const installGithubSkills = (input: InstallGithubSkillsInput) =>
   api.post<SkillInstallView>("/skills/github/install-many", input);
 
-export const uploadSkill = (input: UploadSkillInput) => api.post<SkillView>("/skills/upload", input);
+export const uploadSkill = (input: UploadSkillInput, visibility: Visibility) =>
+  api.post<SkillView>(visibility === "private" ? "/skills/upload/private" : "/skills/upload", input);

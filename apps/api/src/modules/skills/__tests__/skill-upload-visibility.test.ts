@@ -1,17 +1,20 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { Page, SkillListItemView, SkillView } from "@runelay/shared";
 import { db } from "@/db/connection";
-import { body, call, signUp, type TestAccount } from "../../../../test/helpers";
+import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { createRole, joinTeam } from "../../../../test/team-helpers";
 
 let writer: TestAccount;
 let teammate: TestAccount;
 
-const upload = (account: TestAccount, name: string, extra: Record<string, unknown> = {}) =>
-  call("/v1/skills/upload", {
+const SHARED_PATH = "/v1/skills/upload";
+const PRIVATE_PATH = "/v1/skills/upload/private";
+
+const upload = (account: TestAccount, name: string, path = SHARED_PATH) =>
+  call(path, {
     method: "POST",
     cookie: account.cookie,
-    json: { filename: `${name}.md`, content: `steps by ${account.userId}`, ...extra },
+    json: { filename: `${name}.md`, content: `steps by ${account.userId}` },
   });
 
 const read = (account: TestAccount, slug: string) => call(`/v1/skills/${slug}`, { cookie: account.cookie });
@@ -32,7 +35,7 @@ beforeAll(async () => {
 
 describe("skill upload visibility", () => {
   test("a private upload belongs to its author from the first write, with only skills.write", async () => {
-    const created = await upload(writer, "private-upload", { visibility: "private" });
+    const created = await upload(writer, "private-upload", PRIVATE_PATH);
     expect(created.status).toBe(201);
     expect((await body<SkillView>(created)).data.visibility).toBe("private");
     expect(storedOwner("private-upload")).toBe(writer.userId);
@@ -42,26 +45,43 @@ describe("skill upload visibility", () => {
     expect(listed.data.items.map(({ slug }) => slug)).not.toContain("private-upload");
   });
 
-  test.each([{}, { visibility: "shared" }])("an upload with %p is shared", async (extra) => {
-    const slug = `shared-upload-${Object.keys(extra).length}`;
-    const created = await upload(writer, slug, extra);
+  test("the default upload stays shared", async () => {
+    const created = await upload(writer, "shared-upload");
     expect(created.status).toBe(201);
     expect((await body<SkillView>(created)).data.visibility).toBe("shared");
-    expect(storedOwner(slug)).toBeNull();
-    expect((await read(teammate, slug)).status).toBe(200);
+    expect(storedOwner("shared-upload")).toBeNull();
+    expect((await read(teammate, "shared-upload")).status).toBe(200);
   });
 
-  test("an unknown visibility is refused without writing", async () => {
-    expect((await upload(writer, "invalid-upload", { visibility: "secret" })).status).toBe(400);
+  test("a key keeps its owner's privacy, and a key without an owner writes nothing", async () => {
+    const { id, key } = await createApiKey(writer, "upload");
+    const send = (name: string) =>
+      call(PRIVATE_PATH, { method: "POST", bearer: key, json: { filename: `${name}.md`, content: "steps" } });
+    expect((await send("key-upload")).status).toBe(201);
+    expect(storedOwner("key-upload")).toBe(writer.userId);
+    db.query("DELETE FROM api_key_owners WHERE key_id = ?").run(id);
+    expect((await send("ownerless-upload")).status).toBe(403);
+    expect(storedOwner("ownerless-upload")).toBeUndefined();
+  });
+
+  test("an invalid document is refused without writing", async () => {
+    const refused = await call(PRIVATE_PATH, {
+      method: "POST",
+      cookie: writer.cookie,
+      json: { filename: "invalid-upload.pdf", content: "steps" },
+    });
+    expect(refused.status).toBe(400);
     expect(storedOwner("invalid-upload")).toBeUndefined();
   });
 
-  test.each(["shared", "private"])("a repeated slug never replaces or takes over a %s skill", async (visibility) => {
+  test.each([
+    ["shared", SHARED_PATH],
+    ["private", PRIVATE_PATH],
+  ])("a repeated slug never replaces or takes over a %s skill", async (visibility, path) => {
     const slug = `taken-${visibility}`;
-    expect((await upload(writer, slug, { visibility })).status).toBe(201);
+    expect((await upload(writer, slug, path)).status).toBe(201);
     const before = storedOwner(slug);
-    for (const attempt of ["shared", "private"])
-      expect((await upload(teammate, slug, { visibility: attempt })).status).toBe(409);
+    for (const attempt of [SHARED_PATH, PRIVATE_PATH]) expect((await upload(teammate, slug, attempt)).status).toBe(409);
     expect(storedOwner(slug)).toBe(before);
     expect((await body<SkillView>(await read(writer, slug))).data.body).toBe(`steps by ${writer.userId}`);
   });

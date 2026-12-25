@@ -54,14 +54,20 @@ export const skillsRoutes = new Hono<AppEnv>()
   .post("/import", requirePermission("skills.write"), validate("json", importSkillsSchema), (c) =>
     respond(c, importSkills(c.var.organizationId, c.req.valid("json"), c.var.viewerId)),
   )
-  .post("/upload", requirePermission("skills.write"), validate("json", uploadSkillSchema), async (c) => {
-    const { filename, content, visibility } = c.req.valid("json");
-    const allowed = await allowVisibility(visibility, c.var.viewerId);
+  .post("/upload", requirePermission("skills.write"), validate("json", uploadSkillSchema), (c) => {
+    const { filename, content } = c.req.valid("json");
+    const name = filename.slice(0, filename.lastIndexOf("."));
+    return respond(c, installSkillDocument(c.var.organizationId, { filename: name, content }), 201);
+  })
+  .post("/upload/private", requirePermission("skills.write"), validate("json", uploadSkillSchema), async (c) => {
+    const { organizationId, viewerId } = c.var;
+    const allowed = await allowVisibility("private", viewerId);
     if (allowed.error) return respond(c, allowed);
+    const { filename, content } = c.req.valid("json");
     const name = filename.slice(0, filename.lastIndexOf("."));
     return respond(
       c,
-      installSkillDocument(c.var.organizationId, { filename: name, content, visibility }, c.var.viewerId),
+      installSkillDocument(organizationId, { filename: name, content, visibility: "private" }, viewerId),
       201,
     );
   })

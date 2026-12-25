@@ -82,7 +82,7 @@ export function AddSkillDialog() {
   const upload = useMutation({
     mutationFn: async (input: File) => {
       const content = new TextDecoder("utf-8", { fatal: true }).decode(await input.arrayBuffer());
-      return uploadSkill({ filename: input.name, content, visibility });
+      return uploadSkill({ filename: input.name, content }, visibility);
     },
     onSuccess: (skill) => {
       queryClient.setQueryData(skillQuery(skill.slug).queryKey, skill);
