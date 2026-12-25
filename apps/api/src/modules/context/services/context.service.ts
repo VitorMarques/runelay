@@ -52,7 +52,7 @@ export const searchContextWithBodies = (
     .filter((hit) => hit.kind === "memory")
     .slice(0, SEARCH_BODY_HITS)
     .map((hit) => hit.slug);
-  const bodies = memoryBodies(organizationId, top);
+  const bodies = memoryBodies(organizationId, top, viewerId);
   if (bodies.error) return bodies;
   return ok(
     hits.data.map((hit) => {
@@ -123,13 +123,16 @@ const typeLines = (memories: MemoryIndexRow[]) =>
       : [`### ${MEMORY_TYPE_TITLES[memory.type]}`, memoryLine(memory)],
   );
 
+const isUnfiled = ({ folderId }: MemoryIndexRow, folders: MemoryFolderView[]) =>
+  !folders.some((folder) => folder.id === folderId);
+
 const folderGroups = (memories: MemoryIndexRow[], folders: MemoryFolderView[]) =>
   [
     ...orderFolders(folders).map((folder) => ({
       title: folderLabel(folder, folders),
       items: memories.filter((memory) => memory.folderId === folder.id),
     })),
-    { title: BRIEF_UNFILED_TITLE, items: memories.filter((memory) => memory.folderId === null) },
+    { title: BRIEF_UNFILED_TITLE, items: memories.filter((memory) => isUnfiled(memory, folders)) },
   ]
     .filter((group) => group.items.length > 0)
     .map((group) => ({ header: `### ${group.title} (${group.items.length})`, lines: group.items.map(memoryLine) }));
@@ -161,7 +164,7 @@ const scopeToFolder = (memories: MemoryIndexRow[], folders: MemoryFolderView[], 
   const scoped = folders.filter((folder) => folder.id === folderId || folder.parentId === folderId);
   const ids = new Set(scoped.map((folder) => folder.id));
   return {
-    memories: memories.filter((memory) => memory.folderId === null || ids.has(memory.folderId)),
+    memories: memories.filter((memory) => isUnfiled(memory, folders) || ids.has(memory.folderId ?? "")),
     folders: scoped,
   };
 };
@@ -203,7 +206,7 @@ export const buildBrief = (
   viewerId: string | null = null,
 ): Result<ContextBriefView> => {
   const client = requestedClient ?? "claude";
-  const target = folder ? resolveMemoryFolder(organizationId, folder) : null;
+  const target = folder ? resolveMemoryFolder(organizationId, folder, viewerId) : null;
   if (target?.error) return target;
   const sources = loadBriefSources(organizationId, viewerId);
   if (sources.error) return sources;

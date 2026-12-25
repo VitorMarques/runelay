@@ -1,7 +1,7 @@
-import { SETUP_TOKEN_HEADER } from "@runelay/shared";
+import { INVITE_TOKEN_HEADER, SETUP_TOKEN_HEADER } from "@runelay/shared";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { AnimatePresence, m } from "motion/react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { LogoMark } from "@/components/brand/logo-mark";
 import { Button } from "@/components/ui/action/button";
 import { Field } from "@/components/ui/form/field";
@@ -18,11 +18,18 @@ import { onboardingQuery } from "@/modules/onboarding/api/onboarding.api";
 const FIELD_SURFACE =
   "h-11 sm:h-9 bg-card shadow-xs ring-1 ring-border/70 hover:bg-card dark:bg-card dark:hover:bg-card";
 
+interface LoginInvite {
+  token: string;
+  onAuthenticated: () => Promise<unknown>;
+}
+
 interface LoginFormProps {
   mode: "signin" | "signup";
   setupToken?: string;
   redirectTo?: string;
   needsSetup?: boolean;
+  invite?: LoginInvite;
+  header?: ReactNode;
 }
 
 const EASE_OUT = [0.2, 0, 0, 1] as const;
@@ -40,7 +47,14 @@ const isLocalPath = (path: string | undefined): path is string =>
 const SWITCH_LINK =
   "font-medium text-foreground underline-offset-4 outline-none transition-colors duration-200 hover:underline focus-visible:underline";
 
-export function LoginForm({ mode: requestedMode, setupToken, redirectTo, needsSetup = false }: LoginFormProps) {
+export function LoginForm({
+  mode: requestedMode,
+  setupToken,
+  redirectTo,
+  needsSetup = false,
+  invite,
+  header,
+}: LoginFormProps) {
   const t = useT();
   const navigate = useNavigate();
   const router = useRouter();
@@ -61,12 +75,22 @@ export function LoginForm({ mode: requestedMode, setupToken, redirectTo, needsSe
       mode === "signup"
         ? await authClient.signUp.email(
             { name: String(form.get("name")), email, password },
-            { headers: token ? { [SETUP_TOKEN_HEADER]: token } : {} },
+            {
+              headers: {
+                ...(token ? { [SETUP_TOKEN_HEADER]: token } : {}),
+                ...(invite ? { [INVITE_TOKEN_HEADER]: invite.token } : {}),
+              },
+            },
           )
         : await authClient.signIn.email({ email, password });
     if (error) {
       setPending(false);
       toast(translateAuthError(error.message), "error");
+      return;
+    }
+    if (invite) {
+      await invite.onAuthenticated().catch(() => router.invalidate());
+      setPending(false);
       return;
     }
     setPending(false);
@@ -89,26 +113,28 @@ export function LoginForm({ mode: requestedMode, setupToken, redirectTo, needsSe
       transition={{ duration: 0.3, ease: EASE_OUT }}
       className="flex w-full max-w-sm flex-col gap-6"
     >
-      <div className="flex flex-col items-center gap-4 text-center">
-        <span className="flex size-14 items-center justify-center rounded-xl bg-app-icon shadow-lg md:hidden">
-          <LogoMark className="size-8" entrance />
-        </span>
-        <div className="grid">
-          <AnimatePresence initial={false} mode="popLayout">
-            <m.div
-              key={variant}
-              initial={{ opacity: 0, y: 4, filter: "blur(2px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
-              transition={{ duration: 0.22, ease: EASE_OUT }}
-              className="flex flex-col gap-1 [grid-area:1/1]"
-            >
-              <h1 className="text-xl font-semibold tracking-[-0.02em]">{t(copy.title)}</h1>
-              <p className="text-[13px] text-muted-foreground">{t(copy.description)}</p>
-            </m.div>
-          </AnimatePresence>
+      {header ?? (
+        <div className="flex flex-col items-center gap-4 text-center">
+          <span className="flex size-14 items-center justify-center rounded-xl bg-app-icon shadow-lg md:hidden">
+            <LogoMark className="size-8" entrance />
+          </span>
+          <div className="grid">
+            <AnimatePresence initial={false} mode="popLayout">
+              <m.div
+                key={variant}
+                initial={{ opacity: 0, y: 4, filter: "blur(2px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+                transition={{ duration: 0.22, ease: EASE_OUT }}
+                className="flex flex-col gap-1 [grid-area:1/1]"
+              >
+                <h1 className="text-xl font-semibold tracking-[-0.02em]">{t(copy.title)}</h1>
+                <p className="text-[13px] text-muted-foreground">{t(copy.description)}</p>
+              </m.div>
+            </AnimatePresence>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="flex flex-col">
         <AnimatePresence initial={false}>
@@ -155,9 +181,15 @@ export function LoginForm({ mode: requestedMode, setupToken, redirectTo, needsSe
 
       <p className={needsSetup ? "hidden" : "text-center text-[13px] text-muted-foreground"}>
         {t(copy.switchPrompt)}{" "}
-        <Link to="/login" search={{ mode: nextMode, redirect: redirectTo }} replace className={SWITCH_LINK}>
-          {t(copy.switch)}
-        </Link>
+        {invite ? (
+          <Link to="/invite" search={{ token: invite.token, mode: nextMode }} replace className={SWITCH_LINK}>
+            {t(copy.switch)}
+          </Link>
+        ) : (
+          <Link to="/login" search={{ mode: nextMode, redirect: redirectTo }} replace className={SWITCH_LINK}>
+            {t(copy.switch)}
+          </Link>
+        )}
       </p>
     </m.form>
   );

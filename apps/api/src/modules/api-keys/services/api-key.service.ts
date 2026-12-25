@@ -16,6 +16,7 @@ import {
   findApiKeyView,
   findOrganizationOwner,
   ownedKeyMatches,
+  replaceApiKeyRows,
   saveApiKeyOwner,
 } from "@/modules/api-keys/repositories/api-key.repository";
 import { listKeyActivity as listKeyActivityRows } from "@/modules/api-keys/repositories/audit.repository";
@@ -76,12 +77,10 @@ export const issueAgentApiKey = async (
   if (previous.error) return previous;
   const created = await createApiKey(organizationId, ownerId, name, ttl.data);
   if (created.error) return created;
-  for (const id of previous.data) {
-    const revoked = deleteApiKeyRow(organizationId, id);
-    if (revoked.error && revoked.error.code !== "API_KEY_NOT_FOUND") {
-      deleteApiKeyRow(organizationId, created.data.id);
-      return revoked;
-    }
+  const replaced = replaceApiKeyRows(organizationId, previous.data, created.data.id);
+  if (replaced.error) {
+    deleteApiKeyRow(organizationId, created.data.id);
+    return replaced;
   }
   return ok({ ...created.data, rotated: previous.data.length });
 };
@@ -113,7 +112,7 @@ export const listKeyActivity = (
   limit: number,
 ): Result<Page<AuditEventView>> => {
   const allowed = ensureKeyAccess(organizationId, actorId, id);
-  return allowed.error ? allowed : listKeyActivityRows(organizationId, id, cursor, limit);
+  return allowed.error ? allowed : listKeyActivityRows(organizationId, id, cursor, limit, actorId);
 };
 
 export const removeApiKey = (organizationId: string, actorId: string, id: string): Result<null> => {

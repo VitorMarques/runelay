@@ -6,6 +6,37 @@
 
 - A skill added from a file as private is private from the first save, and no longer needs permission to delete skills.
 
+### Teams
+
+- Teams are back in the self-hosted edition: the Team menu, members, invite links, built-in and custom roles, and the `/v1/organizations/members`, `/v1/organizations/invitations`, `/v1/organizations/roles` and `/v1/invitations` endpoints.
+- An invite bound to an email opens sign-up for that address when `ALLOW_SIGNUP` is off, as long as the person who created it can still invite and the server admin belongs to that organization. The panel says when an invite only works for people who already have an account.
+- Signing in opens the newest team you joined instead of your empty personal organization, and `runelay login` shows which organization the computer will use.
+- An invite opened in the wrong account shows the signed-in email and lets you use another account.
+- If your active organization changes, for example because you were removed from a team, the panel reloads and refuses a save meant for the previous one.
+- New built-in role Viewer: it reads the panel and connects agents, but changes nothing and its agents only run read-only connector tools.
+- New permission `connections.write`: running connector tools that are not read-only. Owner, Admin and Member have it, and every existing custom role receives it on upgrade, so nobody loses access.
+- API keys without an owner can only run read-only connector tools. Create a new key to run the others. On upgrade, an old key without an owner goes to the organization's only member; in a team with more people it stays without an owner.
+- Deleting a custom role that someone holds, or that a pending invite uses, requires the permissions of the Member role those people fall back to.
+
+### Connectors
+
+- Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
+
+### Activity
+
+- The Activity page has a "Usage" view: calls, error rate, estimated tokens and last use of each agent, with period, search and sort. People who manage members can also see it by member; everyone else sees only their own usage.
+- Estimated tokens count the text runelay sent back to the agent, starting with this version. They do not include the conversation with the model.
+- When none of a row's calls are visible to you and the activity is not yours, its tokens show a dash. When only some calls are visible, the estimate still covers all of them, including private ones.
+- Issuing an agent key again keeps that agent's usage in one row.
+- The columns of the Usage table sort it: calls, error rate, tokens and last use.
+- The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
+- `GET /v1/activity/usage` returns the same numbers in pages.
+
+### Memory
+
+- A root memory folder can be restricted to some roles, from the folder dialog or with `PATCH /v1/memory-folders/:id/access`. People without one of those roles, and their agents, no longer see the folder, its subfolders, its memories or their activity. Owner and Admin always see everything.
+- Moving a team memory between folders with different access follows the access it changes: hiding it from a role requires permission to delete memories, and showing it to more roles requires managing roles, from the panel. A bulk move is applied in full or not at all.
+
 ## v1.3.9
 
 ### Connectors
