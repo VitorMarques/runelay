@@ -59,6 +59,10 @@
 
 - Importing or syncing a `SKILL.md` no longer cuts the frontmatter at a line that only starts with `---`, such as `---note: text`.
 
+### Policies
+
+- Editing a tool policy keeps the quotes of a condition value that is itself quoted text, so saving without changes no longer alters which calls the policy matches.
+
 ## v1.3.9
 
 ### Connectors
