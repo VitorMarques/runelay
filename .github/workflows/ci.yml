@@ -125,7 +125,10 @@ jobs:
         with:
           scope: api
       - name: Run api tests
-        run: bun run test
+        run: |
+          test_parent_dir="$(mktemp -d "${RUNNER_TEMP:?}/runelay-api.XXXXXXXX")"
+          trap 'rm -rf -- "$test_parent_dir"' EXIT
+          TMPDIR="$test_parent_dir" RUNELAY_TEST_PARENT_DIR="$test_parent_dir" bun run test --parallel=3 --no-isolate
         working-directory: apps/api
 
   test-desktop:
