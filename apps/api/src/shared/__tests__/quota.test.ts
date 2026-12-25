@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { importSourcesSchema } from "@runelay/shared";
 import { env } from "@/config/env";
 import { db } from "@/db/connection";
@@ -17,14 +17,20 @@ import { resetDatabase, signUp, type TestAccount } from "../../../test/helpers";
 const original = { ...env };
 let account: TestAccount;
 
-beforeEach(async () => {
+beforeAll(async () => {
   resetDatabase();
   account = await signUp("Quota");
+});
+
+beforeEach(() => {
+  db.run("SAVEPOINT quota_test");
   Object.assign(env, { RUNELAY_QUOTAS: true });
 });
 
 afterEach(() => {
   Object.assign(env, original);
+  db.run("ROLLBACK TO quota_test");
+  db.run("RELEASE quota_test");
 });
 
 const memory = (slug: string, body = "corpo") => ({
