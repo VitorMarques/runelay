@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { fail, ok } from "@runelay/shared";
 import { db } from "@/db/connection";
 import * as openapiClient from "@/modules/connectors/clients/openapi.client";
+import { SEARCH_CONNECT_WAIT_MS } from "@/modules/connectors/constants/connector.constants";
 import {
   connectSource,
   disconnectSource,
@@ -9,6 +10,7 @@ import {
   listLiveTools,
   listSourceTools,
 } from "@/modules/connectors/services/connection.service";
+import { runCode } from "@/modules/gateway/services/execute.service";
 import {
   findSource,
   updateEnabled,
@@ -162,6 +164,45 @@ test("marks the source as needing auth when a live call is rejected for auth", a
     const tools = await listLiveTools(account.organizationId);
     expect(tools.data?.some((candidate) => candidate.source === "api")).toBe(false);
   } finally {
+    spy.mockRestore();
+  }
+});
+
+test("a search skips a connection that is still opening and finds it once it is ready", async () => {
+  const { organizationId, userId } = await createAccount("Slow connector");
+  const config = { kind: "openapi" as const, spec: INLINE_SPEC, baseUrl: null, headers: {}, query: {} };
+  upsertSource(organizationId, { name: "ready", config });
+  await connectSource({ organizationId, name: "ready" });
+  upsertSource(organizationId, { name: "slow", config });
+  const dial = Promise.withResolvers<Awaited<ReturnType<typeof openapiClient.connectOpenApi>>>();
+  const spy = spyOn(openapiClient, "connectOpenApi").mockImplementation(() => dial.promise);
+  const startTimer = globalThis.setTimeout;
+  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay = 0) =>
+    startTimer(run, delay > 0 && delay <= SEARCH_CONNECT_WAIT_MS ? 0 : delay)) as typeof setTimeout);
+  const listed = async () => (await listLiveTools(organizationId)).data?.map(({ source }) => source);
+  const searched = async () => {
+    const caller = { organizationId, viewerId: userId, apiKeyId: null };
+    const code = `return (await codemode.search({ query: "ping" })).data.map(({ path }) => path);`;
+    return (await runCode(caller, code)).data?.result;
+  };
+  try {
+    expect(await listed()).toEqual(["ready"]);
+    const early = await searched();
+    expect(early).toContain("ready.ping");
+    expect(early).not.toContain("slow.ping");
+    const direct = findTool(organizationId, "slow.ping");
+    dial.resolve(
+      ok({
+        tools: [{ name: "ping", source: "slow", description: "", inputSchema: {}, call: async () => ok("pong") }],
+        close: async () => {},
+      }),
+    );
+    expect((await direct).data?.name).toBe("ping");
+    expect(await listed()).toEqual(["ready", "slow"]);
+    expect(await searched()).toContain("slow.ping");
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    timers.mockRestore();
     spy.mockRestore();
   }
 });
