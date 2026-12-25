@@ -69,6 +69,10 @@
 
 - Leaving a page or switching tabs right after typing no longer runs the old search, and the field follows the active search when it changes elsewhere.
 
+### Self-hosting
+
+- `.env.example` starts with only `PUBLIC_URL` and `RUNELAY_SECRET` to fill in. The optional setup and updater tokens are now commented out, because leaving them blank stopped the server from starting.
+
 ## v1.3.9
 
 ### Connectors
