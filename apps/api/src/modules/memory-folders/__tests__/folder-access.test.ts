@@ -14,6 +14,7 @@ import {
 } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
+import { BRIEF_MAX_CHARS } from "@/modules/context/constants/context.constants";
 import { pinnedInstructions } from "@/modules/context/services/context.service";
 import { MEMORY_MOVE_HIDES_MESSAGE, MEMORY_MOVE_OPENS_MESSAGE } from "@/modules/memories/constants/memory.constants";
 import {
@@ -209,6 +210,22 @@ describe("reads", () => {
       (await send<{ memories: number }>({ bearer: (await createApiKey(account)).key }, "/v1/cli/status")).data.memories;
     expect(await status(member)).toBe(1);
     expect(await status(insider)).toBe(3);
+  });
+
+  test("hidden pinned rules neither appear in nor shorten a member's brief", async () => {
+    const briefOf = async (account: TestAccount) =>
+      (await send<ContextBriefView>(as(account), "/v1/context/brief")).data;
+    const before = await briefOf(member);
+    const slugs = Array.from({ length: 40 }, (_, index) => `vault-rule-${index}`);
+    for (const slug of slugs) {
+      await makeMemory(slug, { folderId: vault.id, pinned: true, description: "d".repeat(300) });
+    }
+    const visible = await briefOf(insider);
+    const after = await briefOf(member);
+    for (const slug of slugs) await send(as(owner), `/v1/memories/${slug}`, "DELETE");
+    expect(after).toEqual(before);
+    expect(visible.markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);
+    expect(slugs.every((slug) => visible.markdown.includes(`(\`${slug}\`)`))).toBe(true);
   });
 
   test("an agent follows the role of the key's owner", async () => {
