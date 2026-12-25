@@ -26,10 +26,12 @@
 
 ### Connectors
 
+- Searching tools waits at most 5 seconds for a connector that is still opening. It keeps opening in the background and shows up in a later search, so one stuck connector no longer holds the others for a minute or more. Opening a remote or local MCP connector now gives up after 2 minutes.
 - Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
 - Saving a connector in "Settings" keeps the query parameters of an OpenAPI connection and the exact arguments of a local command, including empty ones and those with spaces. The command field accepts quotes, and an unclosed quote shows an error instead of being saved.
 - Importing a client config file no longer skips servers that only have "executor" as part of the name or address, like `task-executor`. The runelay gateway itself is still skipped, now also under its old name `runeley`.
 - Installing a connector that needs sign-in opens the sign-in in the current tab when the browser blocks the new one. Before, the panel said it was installed without asking you to sign in.
+- The connector catalog opens right away with the list already on the server and updates the community list in the background, so a slow or unreachable runelay.cloud no longer holds it. Searching still waits for the updated list.
 
 ### Command line
 
@@ -49,6 +51,7 @@
 
 - Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
 - With reduced motion on, the login art stays still without redrawing every frame, and it follows a change of that setting without a reload.
+- The panel opens much faster on slow connections: the first load asks for about 20 script files instead of about 150.
 
 ### Memory
 
@@ -57,11 +60,13 @@
 - Creating a restricted folder from the panel, or with `POST /v1/memory-folders/restricted`, applies the roles in the same write: the folder is never visible to the whole team, and a failure creates nothing.
 - Moving a team memory between folders with different access follows the access it changes: hiding it from a role requires permission to delete memories, and showing it to more roles requires managing roles, from the panel. A bulk move is applied in full or not at all.
 - `POST /v1/memories/import` and `POST /v1/skills/import` keep a new private item private to the person who imports it, and memories keep their folder. An import with a private item and no identified owner, or with a new memory in a folder that does not exist or that you cannot see, is refused in full. A private item never overwrites a shared one with the same slug: it is listed in `skipped`.
+- The memory graph and the memory health list open much faster on slow connections: the server now sends them compressed, about 8 to 10 times smaller.
 
 ### Skills
 
 - Importing or syncing a `SKILL.md` no longer cuts the frontmatter at a line that only starts with `---`, such as `---note: text`.
 - A skill added from a file as private is private from the first save, and no longer needs permission to delete skills. The panel uses the new `POST /v1/skills/upload/private`; on an older server it fails without saving anything.
+- Adding skills from a GitHub link is up to four times faster: files of all chosen skills download together, up to 16 at a time. When GitHub answers that the limit was reached, runelay stops asking for more files.
 
 ### Policies
 
@@ -74,6 +79,7 @@
 ### Self-hosting
 
 - `.env.example` starts with only `PUBLIC_URL` and `RUNELAY_SECRET` to fill in. The optional setup and updater tokens are now commented out, because leaving them blank stopped the server from starting.
+- When another process, such as a backup, holds the database for a moment, runelay waits up to 100 ms for it. Before, a valid API key got a 401, saving failed with a 500 and the call was missing from the activity.
 
 ## v1.3.9
 

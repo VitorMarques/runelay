@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, statSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "@/config/env";
-import { DATABASE_FILE, LEGACY_DATABASE_FILE } from "@/db/constants";
+import { BUSY_TIMEOUT_MS, DATABASE_FILE, LEGACY_DATABASE_FILE } from "@/db/constants";
 import { MIGRATIONS } from "@/db/schema";
 
 const originalData = env.RUNELAY_DATA;
@@ -36,6 +36,15 @@ test("creates the database private to the owner with secure delete on", async ()
   expect(statSync(join(dir, `${DATABASE_FILE}-wal`)).mode & 0o777).toBe(0o600);
   const pragma = module.db.query<{ secure_delete: number }, []>("PRAGMA secure_delete").get();
   expect(pragma?.secure_delete).toBe(1);
+  module.db.close();
+});
+
+test("waits a short time for a lock held by another process instead of failing at once", async () => {
+  env.RUNELAY_DATA = freshDir();
+  const module = await loadConnection("busy-timeout");
+  const pragma = module.db.query<{ timeout: number }, []>("PRAGMA busy_timeout").get();
+  expect(pragma?.timeout).toBe(BUSY_TIMEOUT_MS);
+  expect(BUSY_TIMEOUT_MS).toBeGreaterThan(0);
   module.db.close();
 });
 

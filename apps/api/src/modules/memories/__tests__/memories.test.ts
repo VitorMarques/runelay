@@ -484,6 +484,33 @@ describe("importMemoryItems", () => {
   });
 });
 
+describe("backlink lookups", () => {
+  test("search links by target instead of scanning every link of the organization", () => {
+    const org = owner.organizationId;
+    writeMemory(org, { slug: "quokka-hub", body: "hub" });
+    writeMemory(org, { slug: "quokka-b", body: "[[quokka-hub]] [[quokka-gone]]" });
+    writeMemory(org, { slug: "quokka-a", body: "[[quokka-hub]]" });
+    const query = spyOn(db, "query");
+    const listed = listMemories(org, { query: "quokka", cursor: 0, limit: 10 });
+    const found = findMemory(org, "quokka-hub");
+    const health = describeHealth(org, 30);
+    const lookups = query.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("l.to_slug = m.slug"));
+    query.mockRestore();
+    expect(listed.data?.items.find(({ slug }) => slug === "quokka-hub")?.backlinkCount).toBe(2);
+    expect(found.data).toMatchObject({ backlinkCount: 2, backlinks: ["quokka-a", "quokka-b"] });
+    expect(health.data?.isolated.map(({ slug }) => slug)).not.toContain("quokka-hub");
+    expect(lookups).toHaveLength(3);
+    for (const sql of lookups) {
+      const statement = db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`);
+      const plan = statement.all();
+      statement.finalize();
+      const links = plan.map(({ detail }) => detail).filter((detail) => detail.includes("memory_links"));
+      expect(links).toContain("SEARCH l USING INDEX memory_links_to (organization_id=? AND to_slug=?)");
+      expect(links.filter((detail) => detail.endsWith("(organization_id=?)"))).toEqual([]);
+    }
+  });
+});
+
 describe("storage failures", () => {
   test("every repository function returns STORAGE_FAILED", async () => {
     const org = owner.organizationId;
