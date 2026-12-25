@@ -11,6 +11,7 @@
 - The app recognizes the organization of an agent key again, so replacing a key with another one from the same organization no longer warns about a switch. A page that is not a runelay response no longer counts as a valid key, and the agent check reports the server as unreachable instead of passing.
 - "Switch server" shows the servers you already saved. They were listed but stayed hidden.
 - Skill sync groups uploads by size as well as count. A skill larger than 25 MB is sent on its own, so servers with a higher import limit accept it. If the server refuses its size, the tray names the skill and it is only tried again after it changes, while the other skills keep syncing.
+- On Linux, skill sync notices changes in nested folders, including folders created or renamed while the app is open.
 
 ### Teams
 
