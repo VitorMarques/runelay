@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import type { ImportResultView, MemoryListItemView, MemoryView, Page } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { MEMORY_PIN_FORBIDDEN_MESSAGE } from "@/modules/memories/constants/memory.constants";
-import { importMemories } from "@/modules/memories/services/memory.service";
+import { importMemories, importMemoryItems } from "@/modules/memories/services/memory.service";
 import { withQueryFault } from "../../../../test/db-fault-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { joinTeam } from "../../../../test/team-helpers";
@@ -55,6 +55,17 @@ describe("private memories", () => {
     }
     const kept = await body<MemoryView>(await call("/v1/memories/owner-secret", { cookie: owner.cookie }));
     expect(kept.data.body).toBe("notes about owner-secret");
+  });
+
+  test("a gateway import never reads or changes another member's private memory", () => {
+    const { organizationId } = owner;
+    const item = { slug: "owner-secret", body: "notes about owner-secret" };
+    const refused = importMemoryItems(organizationId, [item], teammate.userId);
+    expect(refused.items).toEqual([
+      { slug: "owner-secret", status: "failed", error: 'Já existe uma memória "owner-secret".' },
+    ]);
+    expect(importMemoryItems(organizationId, [item], null).items).toEqual(refused.items);
+    expect(importMemoryItems(organizationId, [item], owner.userId)).toMatchObject({ skipped: 1, failed: 0 });
   });
 
   test("filter by visibility", async () => {
