@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Desktop
+
+- "Switch server" shows the servers you already saved. They were listed but stayed hidden.
+- Skill sync groups uploads by size as well as count. A skill larger than 25 MB is sent on its own, so servers with a higher import limit accept it. If the server refuses its size, the tray names the skill and it is only tried again after it changes, while the other skills keep syncing.
+
 ### Teams
 
 - Teams are back in the self-hosted edition: the Team menu, members, invite links, built-in and custom roles, and the `/v1/organizations/members`, `/v1/organizations/invitations`, `/v1/organizations/roles` and `/v1/invitations` endpoints.
@@ -28,9 +33,9 @@
 - The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
 - `GET /v1/activity/usage` returns the same numbers in pages.
 
-### Desktop
+### Panel
 
-- Skill sync groups uploads by size as well as count. A skill larger than 25 MB is sent on its own, so servers with a higher import limit accept it. If the server refuses its size, the tray names the skill and it is only tried again after it changes, while the other skills keep syncing.
+- Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
 
 ### Memory
 

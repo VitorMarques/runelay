@@ -15,6 +15,5 @@ export const commonMessages = {
   },
   states: {
     loading: "Carregando",
-    soon: "Em breve",
   },
 };
