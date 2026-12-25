@@ -445,13 +445,36 @@ describe("importMemoryItems", () => {
     expect(listVersions(org, "wombat-intake-form").data?.map((version) => version.body)).toEqual(["two"]);
   });
 
+  test("reads each stored memory once and sees earlier items of the same batch", () => {
+    const org = owner.organizationId;
+    writeMemory(org, { slug: "numbat-same", body: "same" });
+    writeMemory(org, { slug: "numbat-empty", body: "x" });
+    db.query("UPDATE memories SET body = '' WHERE organization_id = ? AND slug = 'numbat-empty'").run(org);
+    const query = spyOn(db, "query");
+    const result = importMemoryItems(org, [
+      { slug: "numbat-same", body: "same" },
+      { slug: "numbat-empty", body: "filled" },
+      { slug: "numbat-twice", body: "first" },
+      { slug: "numbat-twice", body: "second" },
+      { slug: "numbat-twice", body: "second" },
+    ]);
+    const statements = query.mock.calls.map(([sql]) => sql);
+    query.mockRestore();
+    expect(result.items.map(({ status }) => status)).toEqual(["skipped", "updated", "created", "updated", "skipped"]);
+    expect(statements.filter((sql) => sql.startsWith("SELECT body FROM memories"))).toHaveLength(5);
+    expect(statements.filter((sql) => sql.startsWith("SELECT 1 FROM memories"))).toHaveLength(0);
+    expect(statements.filter((sql) => sql.includes("json_group_array(to_slug)"))).toHaveLength(3);
+    expect(listVersions(org, "numbat-twice").data?.map(({ body }) => body)).toEqual(["first"]);
+  });
+
   test("reports storage failures per item", () => {
     const org = owner.organizationId;
     const lookup = withQueryFault(
-      (sql) => sql.includes("json_group_array(to_slug)"),
+      (sql) => sql.startsWith("SELECT body FROM memories"),
       () => importMemoryItems(org, [{ slug: "wombat-lookup", body: "x" }]),
     );
     expect(lookup.items[0]).toMatchObject({ slug: "wombat-lookup", status: "failed" });
+    expect(memoryExists(org, "wombat-lookup").data).toBe(false);
     const insert = withQueryFault(
       (sql) => sql.startsWith("INSERT INTO memories ("),
       () => importMemoryItems(org, [{ slug: "wombat-insert", body: "x" }]),

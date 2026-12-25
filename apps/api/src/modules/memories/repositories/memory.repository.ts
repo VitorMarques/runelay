@@ -228,6 +228,21 @@ export const memoryExists = (organizationId: string, slug: string, viewerId: str
   return row.error ? row : ok(row.data !== null);
 };
 
+export const readMemoryBody = (
+  organizationId: string,
+  slug: string,
+  viewerId: string | null = null,
+): Result<string | null> =>
+  attemptSync(
+    () =>
+      db
+        .query<{ body: string }, [string, string, string | null]>(
+          `SELECT body FROM memories WHERE organization_id = ? AND slug = ? AND ${memoryVisibleTo("memories")}`,
+        )
+        .get(organizationId, slug, viewerId)?.body ?? null,
+    "STORAGE_FAILED",
+  );
+
 export const memoryInHiddenFolder = (organizationId: string, slug: string, viewerId: string | null): Result<boolean> =>
   attemptSync(
     () =>

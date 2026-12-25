@@ -37,6 +37,7 @@ import {
   memoryInHiddenFolder,
   memoryQuota,
   moveMemoriesToFolder,
+  readMemoryBody,
   updateMemoriesOwner,
   updateMemoryRow,
   upsertMemories,
@@ -197,12 +198,13 @@ export const writeMemory = (
   input: MemoryWriteInput,
   createdAt?: string,
   viewerId: string | null = null,
+  knownExists?: boolean,
 ): Result<MemoryWriteView> => {
   const { slug, folder: _folder, ...rest } = input;
   const folderId = folderIdOf(organizationId, input, viewerId);
   if (folderId.error) return folderId;
   const fields = { ...rest, folderId: folderId.data };
-  const exists = memoryExists(organizationId, slug, viewerId);
+  const exists = knownExists === undefined ? memoryExists(organizationId, slug, viewerId) : ok(knownExists);
   if (exists.error) return exists;
   if (exists.data) {
     const updated = updateMemory(organizationId, slug, fields, viewerId);
@@ -240,15 +242,14 @@ const importMemoryItem = (
     return { slug: item.slug, status: "failed", error: parsed.error.issues.map((issue) => issue.message).join("; ") };
   }
   const { createdAt, ...input } = parsed.data;
-  const existing = findMemory(organizationId, input.slug, viewerId);
-  if (existing.data?.body === input.body) return { slug: input.slug, status: "skipped" };
-  if (existing.error && existing.error.code !== "MEMORY_NOT_FOUND") {
-    return { slug: input.slug, status: "failed", error: existing.error.message };
-  }
-  const written = writeMemory(organizationId, input, createdAt, viewerId);
+  const stored = readMemoryBody(organizationId, input.slug, viewerId);
+  if (stored.error) return { slug: input.slug, status: "failed", error: stored.error.message };
+  if (stored.data === input.body) return { slug: input.slug, status: "skipped" };
+  const exists = stored.data !== null;
+  const written = writeMemory(organizationId, input, createdAt, viewerId, exists);
   if (written.error) return { slug: input.slug, status: "failed", error: written.error.message };
   const { similar } = written.data;
-  return { slug: input.slug, status: existing.data ? "updated" : "created", ...(similar ? { similar } : {}) };
+  return { slug: input.slug, status: exists ? "updated" : "created", ...(similar ? { similar } : {}) };
 };
 
 export const importMemoryItems = (
