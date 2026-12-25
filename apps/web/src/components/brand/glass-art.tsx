@@ -75,18 +75,15 @@ const startGlass = (canvas: HTMLCanvasElement) => {
     canvas.height = Math.round(canvas.clientHeight * scale);
     gl.viewport(0, 0, canvas.width, canvas.height);
   };
-  const observer = new ResizeObserver(resize);
-  observer.observe(canvas);
-  resize();
 
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const startedAt = performance.now();
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let startedAt = performance.now();
   let frame = 0;
   const draw = () => {
     const dark = document.documentElement.classList.contains("dark");
     const palette = dark ? PALETTES.dark : PALETTES.light;
     gl.uniform2f(uniform("uRes"), canvas.width, canvas.height);
-    gl.uniform1f(uniform("uTime"), still ? 0 : ((performance.now() - startedAt) / 1000 / LOOP_SECONDS) % 1);
+    gl.uniform1f(uniform("uTime"), motion.matches ? 0 : ((performance.now() - startedAt) / 1000 / LOOP_SECONDS) % 1);
     gl.uniform1f(uniform("uLight"), dark ? 0 : 1);
     gl.uniform3fv(uniform("cBase"), rgb(palette.base));
     gl.uniform3fv(uniform("cMid"), rgb(palette.mid));
@@ -97,13 +94,33 @@ const startGlass = (canvas: HTMLCanvasElement) => {
     gl.uniform1f(uniform("uFootMix"), palette.footMix);
     gl.uniform1f(uniform("uLines"), palette.lines);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    frame = requestAnimationFrame(draw);
+    if (!motion.matches) frame = requestAnimationFrame(draw);
   };
+  const redrawStill = () => {
+    if (motion.matches) draw();
+  };
+  const restart = () => {
+    cancelAnimationFrame(frame);
+    startedAt = performance.now();
+    draw();
+  };
+  resize();
   draw();
+
+  const resizeObserver = new ResizeObserver(() => {
+    resize();
+    redrawStill();
+  });
+  resizeObserver.observe(canvas);
+  const themeObserver = new MutationObserver(redrawStill);
+  themeObserver.observe(document.documentElement, { attributeFilter: ["class"] });
+  motion.addEventListener("change", restart);
 
   return () => {
     cancelAnimationFrame(frame);
-    observer.disconnect();
+    resizeObserver.disconnect();
+    themeObserver.disconnect();
+    motion.removeEventListener("change", restart);
   };
 };
 

@@ -59,6 +59,18 @@ export const skillsRoutes = new Hono<AppEnv>()
     const name = filename.slice(0, filename.lastIndexOf("."));
     return respond(c, installSkillDocument(c.var.organizationId, { filename: name, content }), 201);
   })
+  .post("/upload/private", requirePermission("skills.write"), validate("json", uploadSkillSchema), async (c) => {
+    const { organizationId, viewerId } = c.var;
+    const allowed = await allowVisibility("private", viewerId);
+    if (allowed.error) return respond(c, allowed);
+    const { filename, content } = c.req.valid("json");
+    const name = filename.slice(0, filename.lastIndexOf("."));
+    return respond(
+      c,
+      installSkillDocument(organizationId, { filename: name, content, visibility: "private" }, viewerId),
+      201,
+    );
+  })
   .post(
     "/github/discover",
     requirePermission("skills.write"),

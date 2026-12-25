@@ -27,6 +27,8 @@ export const teamsMessages = {
     columns: { member: "Membro", role: "Cargo", joined: "Entrou em", actions: "Ações" },
     emptyTitle: "Ninguém por aqui",
     emptyDescription: "Tente outra busca ou outro filtro.",
+    loadFailed: "Não deu para carregar os membros.",
+    retry: "Tentar de novo",
     actions: "Ações de {name}",
     you: "você",
     changeRole: "Mudar o cargo de {name}",

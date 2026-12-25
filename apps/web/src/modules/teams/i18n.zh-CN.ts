@@ -30,6 +30,8 @@ export const teamsMessages: MessagesShape<typeof ptBR> = {
     columns: { member: "成员", role: "角色", joined: "加入时间", actions: "操作" },
     emptyTitle: "这里没有人",
     emptyDescription: "换个搜索词或筛选条件试试。",
+    loadFailed: "无法加载成员。",
+    retry: "重试",
     actions: "{name} 的操作",
     you: "你",
     changeRole: "更改 {name} 的角色",

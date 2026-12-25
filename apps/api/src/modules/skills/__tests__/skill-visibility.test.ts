@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { ImportResultView, Page, SkillListItemView, SkillView } from "@runelay/shared";
 import { db } from "@/db/connection";
+import { importSkills } from "@/modules/skills/services/skill.service";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { joinTeam } from "../../../../test/team-helpers";
 
@@ -79,5 +80,43 @@ describe("private skills", () => {
     expect((await body<ImportResultView>(response)).data).toMatchObject({ written: 0, skipped: ["owner-flow"] });
     const kept = await body<SkillView>(await call("/v1/skills/owner-flow", { cookie: owner.cookie }));
     expect(kept.data.body).toBe("steps for owner-flow");
+  });
+
+  test("an imported private skill belongs to the importer and stays private on a second import", async () => {
+    const send = (auth: Auth, ...skills: Record<string, unknown>[]) =>
+      call("/v1/skills/import", { method: "POST", ...auth, json: { skills } });
+    const files = [{ path: "run.sh", content: "echo hi" }];
+    const sent = { slug: "import-flow", name: "Import", body: "steps", visibility: "private", files };
+    expect((await body<ImportResultView>(await send({ bearer: teammateKey }, sent))).data.written).toBe(1);
+    const session = { cookie: teammate.cookie };
+    for (const auth of [{ cookie: owner.cookie }, { bearer: legacyKey }]) {
+      expect((await call("/v1/skills/import-flow", auth)).status).toBe(404);
+      expect((await call("/v1/skills/import-flow/files?path=run.sh", auth)).status).toBe(404);
+      expect(await slugs(auth)).not.toContain("import-flow");
+    }
+    expect((await body<ImportResultView>(await send(session, sent))).data.unchanged).toEqual(["import-flow"]);
+    const changed = { ...sent, body: "changed", visibility: "shared" };
+    expect((await body<ImportResultView>(await send(session, changed))).data.written).toBe(1);
+    const stored = await body<SkillView>(await call("/v1/skills/import-flow", session));
+    expect(stored.data).toMatchObject({ body: "changed", visibility: "private" });
+  });
+
+  test("an import never writes private content into a shared skill nor accepts it without an owner", async () => {
+    const secret = { slug: "team-flow", name: "team-flow", body: "secret", visibility: "private" };
+    const send = (auth: Auth, ...skills: Record<string, unknown>[]) =>
+      call("/v1/skills/import", { method: "POST", ...auth, json: { skills } });
+    const response = await send({ cookie: owner.cookie }, secret);
+    expect((await body<ImportResultView>(response)).data).toMatchObject({ written: 0, skipped: ["team-flow"] });
+    const kept = await body<SkillView>(await call("/v1/skills/team-flow", { cookie: teammate.cookie }));
+    expect(kept.data).toMatchObject({ body: "steps for team-flow", visibility: "shared" });
+    const plain = { name: "x", description: "", body: "x", enabled: true, files: [] };
+    const refused = importSkills(owner.organizationId, {
+      skills: [
+        { ...plain, slug: "ownerless-shared" },
+        { ...plain, slug: "ownerless-private", visibility: "private" },
+      ],
+    });
+    expect(refused.error?.code).toBe("FORBIDDEN");
+    expect(await slugs({ cookie: owner.cookie })).not.toContain("ownerless-shared");
   });
 });
