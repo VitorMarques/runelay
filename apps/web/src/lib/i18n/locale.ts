@@ -23,6 +23,7 @@ const storedLocale = (): Locale => {
 };
 
 let current: Locale = storedLocale();
+let requested: Locale = current;
 document.documentElement.lang = current;
 
 export const getLocale = () => current;
@@ -35,9 +36,17 @@ const commitLocale = (locale: Locale) => {
 };
 
 export const setLocale = async (locale: Locale) => {
-  if (locale === current) return;
-  await loadDictionary(locale);
-  runPageTransition(() => commitLocale(locale));
+  if (locale === requested) return;
+  requested = locale;
+  try {
+    await loadDictionary(locale);
+  } catch (error) {
+    if (requested === locale) requested = current;
+    throw error;
+  }
+  runPageTransition(() => {
+    if (locale === requested) commitLocale(locale);
+  });
 };
 
 export const useLocale = () =>

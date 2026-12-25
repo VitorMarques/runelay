@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { env } from "@/config/env";
 import { connectOpenApi } from "@/modules/connectors/clients/openapi.client";
 import type { Connection } from "@/modules/connectors/types/connector.types";
@@ -120,8 +120,29 @@ describe("connectOpenApi", () => {
   });
 
   test("defaults to https for a host without schemes and to empty without servers", async () => {
-    const withHost = await connect({ spec: JSON.stringify({ host: "api.example.test", paths: {} }), baseUrl: null });
-    expect(withHost.tools).toEqual([]);
+    const withHost = await connect({
+      spec: JSON.stringify({ host: "api.example.test", paths: { "/ping": { get: { operationId: "ping" } } } }),
+      baseUrl: null,
+      query: {},
+    });
+    const requested: string[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname !== "api.example.test") throw new TypeError("offline");
+      requested.push(url.href);
+      return new Response("pong");
+    }) as unknown as typeof fetch);
+    try {
+      const background = fetch(upstream.url("/mcp"));
+      const [result] = await Promise.all([
+        toolOf(withHost, "ping").call({}),
+        expect(background).rejects.toThrow("offline"),
+      ]);
+      expect(result).toEqual({ data: "pong", error: null });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(requested).toEqual(["https://api.example.test/ping"]);
     const bare = await connect({ spec: "paths:\n  /x:\n    get: {}\n", baseUrl: null });
     expect(bare.tools.map((tool) => tool.name)).toEqual(["get__x"]);
     const empty = await connect({ spec: "{}", baseUrl: null });

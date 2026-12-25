@@ -23,10 +23,12 @@ describe("crypto", () => {
   });
 
   test("seal and unseal round trip a value with a versioned prefix", () => {
-    const sealed = seal({ token: "abc", n: 1 }, context);
+    const token = "plain-token-that-must-stay-hidden";
+    const sealed = seal({ token, n: 1 }, context);
     expect(sealed.startsWith("v2:")).toBe(true);
-    expect(sealed).not.toContain("abc");
-    expect(unseal<{ token: string; n: number }>(sealed, context).data).toEqual({ token: "abc", n: 1 });
+    expect(sealed).not.toContain(token);
+    expect(Buffer.from(sealed.slice(3), "base64").includes(token)).toBe(false);
+    expect(unseal<{ token: string; n: number }>(sealed, context).data).toEqual({ token, n: 1 });
   });
 
   test("sealing twice yields different blobs", () => {
@@ -65,7 +67,9 @@ describe("crypto", () => {
     const sealKey = deriveKey("seal:v2");
     expect(sealKey).toHaveLength(32);
     expect(sealKey.equals(deriveKey("google-drive-link"))).toBe(false);
-    expect(sealKey.toString("hex")).not.toContain(Buffer.from(env.RUNELAY_SECRET).toString("hex"));
+    expect(sealKey.equals(deriveKey("seal:v2"))).toBe(true);
+    expect(sealKey.equals(Buffer.from(env.RUNELAY_SECRET).subarray(0, 32))).toBe(false);
+    expect(sealKey.equals(createHash("sha256").update(env.RUNELAY_SECRET).digest())).toBe(false);
   });
 });
 
