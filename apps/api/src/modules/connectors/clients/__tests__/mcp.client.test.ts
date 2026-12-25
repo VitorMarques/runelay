@@ -152,39 +152,57 @@ describe("connectMcpRemote", () => {
   });
 });
 
-test("gives up and closes the stream when the SSE fallback never sends its endpoint", async () => {
-  const startTimer = globalThis.setTimeout;
-  let expire = () => {};
-  const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
-    if ((delay ?? 0) > 60_000) expire = run;
-    return startTimer(run, delay);
-  }) as typeof setTimeout);
-  const closed = Promise.withResolvers<void>();
-  const silent = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: (request) => {
-      if (request.method === "POST") return new Response("bad", { status: 502 });
-      request.signal.addEventListener("abort", () => closed.resolve());
-      startTimer(() => expire(), 0);
-      return new Response(new ReadableStream({ start: (stream) => stream.enqueue(": open\n\n") }), {
-        headers: { "content-type": "text/event-stream" },
-      });
-    },
-  });
-  try {
-    const result = await connectMcpRemote(key, {
-      kind: "mcp",
-      url: `http://127.0.0.1:${silent.port}/mcp`,
-      headers: {},
+describe("connection deadline", () => {
+  const connectUntilDeadline = async (answer: (request: Request, expire: () => Response) => Promise<Response>) => {
+    const startTimer = globalThis.setTimeout;
+    let runDeadline = () => {};
+    const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
+      if ((delay ?? 0) > 60_000) runDeadline = run;
+      return startTimer(run, delay);
+    }) as typeof setTimeout);
+    const closed = Promise.withResolvers<void>();
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) =>
+        answer(request, () => {
+          request.signal.addEventListener("abort", () => closed.resolve());
+          startTimer(() => runDeadline(), 0);
+          return new Response(new ReadableStream({ start: (stream) => stream.enqueue(": open\n\n") }), {
+            headers: { "content-type": "text/event-stream" },
+          });
+        }),
     });
+    try {
+      const url = `http://127.0.0.1:${server.port}/mcp`;
+      const result = await connectMcpRemote(key, { kind: "mcp", url, headers: {} });
+      await closed.promise;
+      return result;
+    } finally {
+      timers.mockRestore();
+      server.stop(true);
+    }
+  };
+
+  test("gives up and closes the stream when the SSE fallback never sends its endpoint", async () => {
+    const result = await connectUntilDeadline(async (request, expire) =>
+      request.method === "POST" ? new Response("bad", { status: 502 }) : expire(),
+    );
     expect(result.error?.code).toBe("CONNECTION_FAILED");
     expect(result.error?.message).toContain("Streamable HTTP error");
-    await closed.promise;
-  } finally {
-    timers.mockRestore();
-    silent.stop(true);
-  }
+  });
+
+  test("gives up and closes the client when the server never answers tools/list", async () => {
+    const result = await connectUntilDeadline(async (request, expire) => {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const isList = (await request.clone().text()).includes('"method":"tools/list"');
+      return isList ? expire() : fetch(upstream.url("/mcp"), request);
+    });
+    expect(result.error).toMatchObject({
+      code: "CONNECTION_FAILED",
+      message: "A conexão demorou demais para abrir.",
+    });
+  });
 });
 
 describe("loadConnection session renewal", () => {

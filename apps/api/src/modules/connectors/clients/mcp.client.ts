@@ -109,7 +109,7 @@ const withinDeadline = async <T>(client: Client, deadline: number, step: Promise
   const timer = setTimeout(
     () => {
       expired.reject(new Error("A conexão demorou demais para abrir."));
-      void client.close().catch(() => {});
+      void Promise.allSettled([client.close()]);
     },
     Math.max(0, deadline - performance.now()),
   );
