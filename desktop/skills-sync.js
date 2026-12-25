@@ -142,16 +142,15 @@ export const encodeSkill = (skill) => {
   return { slug: skill.slug, json, bytes: Buffer.byteLength(json) };
 };
 
-const fitsPayload = ({ bytes }) => PAYLOAD_ENVELOPE_BYTES + bytes <= PAYLOAD_TARGET_BYTES;
-
 export const encodePayload = (items) => `${PAYLOAD_PREFIX}${items.map(({ json }) => json).join(",")}${PAYLOAD_SUFFIX}`;
 
-export const packBatches = (items) => {
+export const packBatches = (items, targetBytes = PAYLOAD_TARGET_BYTES) => {
+  const fits = ({ bytes }) => PAYLOAD_ENVELOPE_BYTES + bytes <= targetBytes;
   const batches = [];
   let total = 0;
-  for (const item of [...items.filter(fitsPayload), ...items.filter((item) => !fitsPayload(item))]) {
+  for (const item of [...items.filter(fits), ...items.filter((item) => !fits(item))]) {
     const current = batches.at(-1);
-    if (current && current.length < BATCH_SIZE && total + 1 + item.bytes <= PAYLOAD_TARGET_BYTES) {
+    if (current && current.length < BATCH_SIZE && total + 1 + item.bytes <= targetBytes) {
       current.push(item);
       total += 1 + item.bytes;
       continue;
@@ -227,7 +226,7 @@ const watchDirectory = (directory, onChange) => {
   return watchers;
 };
 
-export const createSkillSync = ({ directories, connection, onStatus, log }) => {
+export const createSkillSync = ({ directories, connection, onStatus, log, targetBytes }) => {
   let watchers = [];
   let pending = new Map();
   let timer = null;
@@ -278,7 +277,7 @@ export const createSkillSync = ({ directories, connection, onStatus, log }) => {
           return [];
         }
       });
-      for (const group of packBatches(items)) {
+      for (const group of packBatches(items, targetBytes)) {
         await pushItems(connection, group, { onSent, onTooLarge });
       }
       if (tooLarge.size > 0) {
