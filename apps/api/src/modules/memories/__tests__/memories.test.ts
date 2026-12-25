@@ -501,7 +501,9 @@ describe("backlink lookups", () => {
     expect(health.data?.isolated.map(({ slug }) => slug)).not.toContain("quokka-hub");
     expect(lookups).toHaveLength(3);
     for (const sql of lookups) {
-      const plan = db.query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all();
+      const statement = db.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`);
+      const plan = statement.all();
+      statement.finalize();
       const links = plan.map(({ detail }) => detail).filter((detail) => detail.includes("memory_links"));
       expect(links).toContain("SEARCH l USING INDEX memory_links_to (organization_id=? AND to_slug=?)");
       expect(links.filter((detail) => detail.endsWith("(organization_id=?)"))).toEqual([]);
