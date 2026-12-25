@@ -12,6 +12,8 @@ const HIDDEN_LINK = `EXISTS (
       AND k.slug = source_context.slug AND k.owner_user_id IS NOT NULL AND k.owner_user_id IS NOT ?
   )`;
 
+const BULK_LINK_MINIMUM = 50;
+
 const visibleKeys = (
   table: "sources" | "memories" | "skills",
   organizationId: string,
@@ -37,9 +39,22 @@ export const linkSourceContext = (
   attemptSync(
     db.transaction(() => {
       const sources = visibleKeys("sources", organizationId, names, viewerId);
+      const memorySlugs = visibleKeys("memories", organizationId, memories, viewerId);
+      const skillSlugs = visibleKeys("skills", organizationId, skills, viewerId);
+      const linkTotal = sources.length * (memorySlugs.length + skillSlugs.length);
+      if (mode === "add" && linkTotal >= BULK_LINK_MINIMUM) {
+        const insertAll = db.query(
+          `INSERT OR IGNORE INTO source_context (organization_id, source_name, kind, slug)
+           SELECT ?, s.value, ?, i.value FROM json_each(?) s CROSS JOIN json_each(?) i`,
+        );
+        const sourceList = JSON.stringify(sources);
+        insertAll.run(organizationId, "memory", sourceList, JSON.stringify(memorySlugs));
+        insertAll.run(organizationId, "skill", sourceList, JSON.stringify(skillSlugs));
+        return sources.length;
+      }
       const links = [
-        ...visibleKeys("memories", organizationId, memories, viewerId).map((slug) => ["memory", slug] as const),
-        ...visibleKeys("skills", organizationId, skills, viewerId).map((slug) => ["skill", slug] as const),
+        ...memorySlugs.map((slug) => ["memory", slug] as const),
+        ...skillSlugs.map((slug) => ["skill", slug] as const),
       ];
       const clear = db.query(
         `DELETE FROM source_context WHERE organization_id = ? AND source_name = ? AND NOT (${HIDDEN_LINK})`,
