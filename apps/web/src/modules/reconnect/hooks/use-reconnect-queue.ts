@@ -9,13 +9,14 @@ import { needsAuthQuery, sourcesQuery, startSourceOAuth } from "@/modules/source
 export const useReconnectQueue = () => {
   const queryClient = useQueryClient();
   const [waiting, setWaiting] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<string[]>([]);
   const { data: pending } = useSuspenseQuery({
     ...needsAuthQuery,
-    refetchInterval: waiting ? RECONNECT_POLL_MS : false,
+    refetchInterval: ({ state: { data } }) =>
+      waiting && data?.some(({ name }) => !skipped.includes(name)) ? RECONNECT_POLL_MS : false,
     refetchOnWindowFocus: "always",
   });
   const [initial] = useState(pending);
-  const [skipped, setSkipped] = useState<string[]>([]);
 
   const pendingNames = new Set(pending.map((source) => source.name));
   const connected = initial.filter((source) => !pendingNames.has(source.name));
