@@ -1,5 +1,6 @@
 import type { ActivityUsageFilter } from "@/modules/activity/api/activity-usage.api";
-import { useCan } from "@/modules/teams/hooks/use-can";
+import { usageAccessOf } from "@/modules/activity/utils/usage-access";
+import { usePermissions } from "@/modules/teams/hooks/use-can";
 import { UsageFilters } from "./usage-filters";
 import { UsageList } from "./usage-list";
 
@@ -9,8 +10,7 @@ interface UsagePanelProps {
 }
 
 export function UsagePanel({ filter, onChange }: UsagePanelProps) {
-  const canGroupByMember = useCan("members.manage");
-  const allowed: ActivityUsageFilter = canGroupByMember ? filter : { ...filter, groupBy: "agent" };
+  const { canGroupByMember, allowed } = usageAccessOf(filter, usePermissions());
 
   return (
     <div className="flex flex-col gap-5">
