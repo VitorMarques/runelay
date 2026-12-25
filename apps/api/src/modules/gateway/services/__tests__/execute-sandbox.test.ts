@@ -247,14 +247,6 @@ describe("runInSandbox", () => {
     expect(result.data?.result).toEqual([{ name: "send_email", args: { to: "a" } }, "TOOL_NOT_FOUND", "undefined", []]);
     expect(resolved).toEqual(["send_email", "missing"]);
   });
-
-  test("measures one run", async () => {
-    await run("return 1;");
-    const runs = 20;
-    const startedAt = performance.now();
-    for (let index = 0; index < runs; index++) await run("return await tools.github.get_user({});");
-    console.info(`sandbox run: ${((performance.now() - startedAt) / runs).toFixed(2)}ms`);
-  });
 });
 
 describe("sandbox host", () => {

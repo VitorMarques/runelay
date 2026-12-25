@@ -6,6 +6,7 @@ import { EXECUTE_WRITE_INTRO } from "@/modules/gateway/constants/codemode.consta
 import { runCode } from "@/modules/gateway/services/execute.service";
 import type { GatewayCaller } from "@/modules/gateway/types/gateway.types";
 import { findSource } from "@/modules/sources/repositories/source.repository";
+import { HIDDEN } from "@/modules/sources/utils/redact-config";
 import { startMcpUpstream, startOpenApiUpstream } from "../../../../test/gateway-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { startFakeMcp, withEnv } from "../../../../test/sources-helpers";
@@ -142,9 +143,9 @@ describe("add_connection in execute_write", () => {
       method("list_connections"),
     );
     expect(JSON.stringify(listed)).not.toContain(SECRET_VALUE);
-    expect(listed.data.find(({ name }) => name === "remote_agent")?.config.headers["x-upstream"]).not.toBe(
-      SECRET_VALUE,
-    );
+    expect(listed.data.find(({ name }) => name === "remote_agent")?.config.headers).toEqual({
+      "x-upstream": HIDDEN,
+    });
     const calls = toolCalls(owner.organizationId);
     expect(calls).toContainEqual({ source: "runelay", tool: "add_connection", ok: 1 });
     expect(calls).toContainEqual({ source: "runelay", tool: "read_secret:upstream-token", ok: 1 });
