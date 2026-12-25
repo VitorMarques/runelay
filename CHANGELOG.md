@@ -8,6 +8,7 @@
 
 ### Desktop
 
+- The app recognizes the organization of an agent key again, so replacing a key with another one from the same organization no longer warns about a switch. A page that is not a runelay response no longer counts as a valid key, and the agent check reports the server as unreachable instead of passing.
 - "Switch server" shows the servers you already saved. They were listed but stayed hidden.
 
 ### Teams
