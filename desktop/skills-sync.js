@@ -147,7 +147,7 @@ const visibleSegments = (file) => {
   return segments.some(isHidden) ? null : segments;
 };
 
-const watchDirectory = (directory, onChange) => {
+export const watchDirectory = (directory, onChange) => {
   if (process.platform !== "linux") {
     return [
       watch(directory, { recursive: true }, (_event, file) => {
