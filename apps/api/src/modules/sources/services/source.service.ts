@@ -24,6 +24,7 @@ import {
   findSourceView,
   insertSource,
   isSourceHidden,
+  listConnectedSourceNames,
   renameSource,
   updateCacheTtl,
   updateEnabled,
@@ -327,11 +328,13 @@ export const importSources = async (
     }),
   );
   const permitted = parsed.data.filter((_, index) => !checks[index]?.error);
-  const alreadyConnected = new Set(
-    permitted
-      .filter((source) => findSourceView({ organizationId, name: source.name }, viewerId).data?.status === "ok")
-      .map((source) => source.name),
-  );
+  const names = permitted.map(({ name }) => name);
+  const connectedNames = listConnectedSourceNames(organizationId, names, viewerId);
+  const isConnected = (name: string) =>
+    connectedNames.error
+      ? findSourceView({ organizationId, name }, viewerId).data?.status === "ok"
+      : connectedNames.data.has(name);
+  const alreadyConnected = new Set(names.filter(isConnected));
   const allowed = permitted.filter((source) => !alreadyConnected.has(source.name));
   const skipped = parsed.data.flatMap((source, index) => {
     const reason = checks[index]?.error?.message;
