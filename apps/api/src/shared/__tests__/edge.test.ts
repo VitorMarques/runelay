@@ -269,16 +269,15 @@ describe("login lockout", () => {
   });
 
   test("parallel attempts on one account are capped", async () => {
-    const user = await signUp("Parallel");
     const responses = await Promise.all(
-      Array.from({ length: env.RUNELAY_LOGIN_MAX_FAILURES * 2 }, () => signIn(user.email, "wrong-password")),
+      Array.from({ length: env.RUNELAY_LOGIN_MAX_FAILURES * 2 }, () => signIn(account.email, "wrong-password")),
     );
     const statuses = responses.map((response) => response.status);
     expect(statuses.filter((status) => status === 401)).toHaveLength(LOGIN_LOCKOUT.maxInFlight);
     expect(statuses.filter((status) => status === 429)).toHaveLength(statuses.length - LOGIN_LOCKOUT.maxInFlight);
     const rejected = responses.find((response) => response.status === 429);
     expect(await rejected?.json()).toMatchObject({ code: "LOGIN_LOCKED" });
-    expect((await signIn(user.email, PASSWORD)).status).toBe(200);
+    expect((await signIn(account.email, PASSWORD)).status).toBe(200);
   });
 
   test("backs off exponentially up to a cap and forgets old failures", () => {
