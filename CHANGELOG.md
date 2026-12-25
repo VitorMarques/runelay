@@ -49,6 +49,7 @@
 
 ### Memory
 
+- The context brief stays within 12,000 characters with many pinned rules. When they do not fit, some rules show only name and slug, then the last ones are left out, and a line says how to read them all. Pin fewer rules or shorten descriptions to keep them whole.
 - A root memory folder can be restricted to some roles, from the folder dialog or with `PATCH /v1/memory-folders/:id/access`. People without one of those roles, and their agents, no longer see the folder, its subfolders, its memories or their activity. Owner and Admin always see everything.
 - Creating a restricted folder from the panel, or with `POST /v1/memory-folders/restricted`, applies the roles in the same write: the folder is never visible to the whole team, and a failure creates nothing.
 - Moving a team memory between folders with different access follows the access it changes: hiding it from a role requires permission to delete memories, and showing it to more roles requires managing roles, from the panel. A bulk move is applied in full or not at all.

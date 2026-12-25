@@ -481,6 +481,39 @@ describe("instructions", () => {
     expect(instructions.endsWith(PINNED_TRUNCATED)).toBe(true);
     await client.close();
   });
+
+  test("agents get capped instructions and can list every rule the brief shortened", async () => {
+    const pinnedOwner = await signUp("Gateway Pinned");
+    const post = (path: string, json: unknown) => call(path, { method: "POST", cookie: pinnedOwner.cookie, json });
+    await post("/v1/memory-folders", { name: "Operação 🚀", color: "blue" });
+    const slugs = Array.from({ length: 40 }, (_, index) => `rule-${String(index).padStart(2, "0")}`);
+    const description = "👩‍💻 ação ".repeat(25).trim();
+    await post("/v1/memories/import", {
+      memories: slugs.map((slug) => ({
+        slug,
+        name: `Regra 🚀 ${slug}`,
+        description,
+        type: "feedback",
+        body: "x",
+        pinned: true,
+      })),
+    });
+    const client = await connectGateway((await createApiKey(pinnedOwner, "pinned")).key);
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions.length).toBeLessThanOrEqual(GATEWAY_INSTRUCTIONS_MAX_CHARS);
+    expect(instructions.isWellFormed()).toBe(true);
+    const listed = [...instructions.matchAll(/\((rule-\d+)\)/g)].map(([, slug]) => slug ?? "");
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed).toEqual(slugs.slice(0, listed.length));
+    expect(instructions).toContain(PINNED_TRUNCATED);
+    expect(instructions).toContain("Operação 🚀 (0).");
+    const code = `const { data } = await runelay.list_memories({ pinned: true });
+      const last = await runelay.read_memory({ slug: "rule-39" });
+      return { total: data.total, description: last.data.description };`;
+    const result = await client.callTool({ name: "execute", arguments: { code } });
+    expect(JSON.parse(textOf(result)).result).toEqual({ total: 40, description });
+    await client.close();
+  });
 });
 
 describe("read_secret", () => {

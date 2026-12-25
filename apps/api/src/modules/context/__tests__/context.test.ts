@@ -4,6 +4,7 @@ import { db } from "@/db/connection";
 import {
   BRIEF_CLAUDE_SKILL_HINT,
   BRIEF_MAX_CHARS,
+  BRIEF_PINNED_TRUNCATED,
   BRIEF_TRUNCATED,
   PINNED_TRUNCATED,
 } from "@/modules/context/constants/context.constants";
@@ -172,6 +173,76 @@ describe("context brief", () => {
     expect(claude.skillCount).toBe(80);
     const listedMemories = (markdown: string) => markdown.split("(`bulk-").length - 1;
     expect(listedMemories(claude.markdown)).toBeGreaterThan(listedMemories(both.markdown));
+  });
+
+  const pinnedRules = (count: number, name: string, description: string) =>
+    Array.from({ length: count }, (_, index) => {
+      const position = String(index).padStart(3, "0");
+      return {
+        slug: `rule-${position}`,
+        name: `${name} ${position}`,
+        description,
+        type: "feedback",
+        body: "x",
+        pinned: true,
+      };
+    });
+
+  const ruleSlugs = (markdown: string) => [...markdown.matchAll(/\(`(rule-\d+)`\)/g)].map(([, slug]) => slug);
+
+  test.each([
+    ["ascii", "Rule", "d".repeat(300)],
+    ["unicode", "Regra 🚀", "👩‍💻 ação ".repeat(25).trim()],
+  ])("keeps all 40 pinned rules and drops whole descriptions to fit (%s)", async (label, name, description) => {
+    const pinnedOwner = await signUp(`Pinned ${label}`);
+    const rules = pinnedRules(40, name, description);
+    await post(pinnedOwner, "/v1/memories/import", {
+      memories: [...rules, { slug: "loose", name: "Loose", type: "project", body: "x" }],
+    });
+    await post(pinnedOwner, "/v1/skills/import", { skills: [{ slug: "extra", name: "Extra", body: "x" }] });
+    for (const query of ["?client=claude", "?client=codex"]) {
+      const { markdown, pinnedCount } = await brief(pinnedOwner, query);
+      expect(markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);
+      expect(markdown.isWellFormed()).toBe(true);
+      expect(pinnedCount).toBe(40);
+      expect(ruleSlugs(markdown)).toEqual(rules.map(({ slug }) => slug));
+      expect(markdown.split(BRIEF_PINNED_TRUNCATED)).toHaveLength(2);
+      expect(markdown).toContain("## Índice de memórias");
+      expect(markdown).toContain("## Como usar");
+      const allowed = new Set(
+        rules.flatMap((rule) => {
+          const line = `- **${rule.name}** (\`${rule.slug}\`)`;
+          return [line, `${line}: ${description}`];
+        }),
+      );
+      const rendered = markdown.split("\n").filter((line) => line.startsWith("- **"));
+      expect(rendered.every((line) => allowed.has(line))).toBe(true);
+      expect(rendered[0]).toEndWith(description);
+      expect((await brief(pinnedOwner, query)).markdown).toBe(markdown);
+    }
+  });
+
+  test("lists pinned rules in order and points to the rest when the names alone do not fit", async () => {
+    const packed = await signUp("Pinned Names");
+    const rules = pinnedRules(200, "N".repeat(110), "");
+    await post(packed, "/v1/memories/import", { memories: rules });
+    const { markdown, pinnedCount } = await brief(packed);
+    const listed = ruleSlugs(markdown);
+    expect(markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);
+    expect(pinnedCount).toBe(200);
+    expect(listed.length).toBeGreaterThan(50);
+    expect(listed).toEqual(rules.slice(0, listed.length).map(({ slug }) => slug));
+    expect(markdown).toContain(BRIEF_PINNED_TRUNCATED);
+  });
+
+  test("leaves small pinned lists whole", async () => {
+    const small = await signUp("Pinned Small");
+    await post(small, "/v1/memories/import", { memories: pinnedRules(3, "Regra ação", "Não faça 日本語 👩‍💻.") });
+    const { markdown } = await brief(small);
+    expect(markdown).toContain(
+      [0, 1, 2].map((index) => `- **Regra ação 00${index}** (\`rule-00${index}\`): Não faça 日本語 👩‍💻.`).join("\n"),
+    );
+    expect(markdown).not.toContain(BRIEF_PINNED_TRUNCATED);
   });
 
   test("keeps the skill list when the request names no client", async () => {

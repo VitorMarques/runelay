@@ -28,6 +28,9 @@ export const BRIEF_SKILL_TITLE = "## Habilidades";
 
 export const BRIEF_TRUNCATED = "- ... (mais itens: `runelay.search_context` no `execute`)";
 
+export const BRIEF_PINNED_TRUNCATED =
+  "- ... (regras resumidas ou omitidas por espaço: liste com `runelay.list_memories({ pinned: true })` e abra com `runelay.read_memory` no `execute`)";
+
 export const PINNED_TRUNCATED = "- ... more rules: run runelay.search_context or runelay.read_memory inside execute.";
 
 export const BRIEF_FOOTER = [
