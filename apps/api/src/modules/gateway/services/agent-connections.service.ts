@@ -54,13 +54,14 @@ const connectionOutcome = async (organizationId: string, view: SourceView): Prom
   return ok({ status: "connected", name, tools: tools.data?.map((tool) => tool.name) ?? [] });
 };
 
-const readSecretRef = ({ organizationId, apiKeyId }: GatewayCaller, secret: string): Result<string> => {
+const readSecretRef = ({ organizationId, apiKeyId, viewerId }: GatewayCaller, secret: string): Result<string> => {
   if (!apiKeyId) return fail("FORBIDDEN", CODEMODE_MESSAGES.connectionSecretNeedsKey);
   const startedAt = performance.now();
   const read = readGrantedSecret(organizationId, apiKeyId, secret);
   recordToolCall({
     organizationId,
     apiKeyId,
+    callerUserId: viewerId,
     source: RESERVED_SOURCES.runelay,
     tool: `${READ_SECRET_TOOL}:${secret}`,
     ok: Boolean(read.data),

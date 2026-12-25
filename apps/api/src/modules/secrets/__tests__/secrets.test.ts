@@ -3,7 +3,7 @@ import type { GrantedSecretView, SecretView } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { readGrantedSecret } from "@/modules/secrets/services/secret.service";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
-import { joinTeam } from "../../../../test/team-helpers";
+import { joinTeam, memberIdOf } from "../../../../test/team-helpers";
 
 const VALUE = "hunter2-test-login";
 
@@ -232,6 +232,19 @@ describe("secrets are personal", () => {
     expect(theirs.response.status).toBe(201);
     expect(readGrantedSecret(owner.organizationId, ownerKey.id, "staging-login").data?.value).toBe("owner-value");
     expect(readGrantedSecret(owner.organizationId, memberKey.id, "staging-login").data?.value).toBe("member-value");
+  });
+
+  test("removing a member deletes their secrets and grants", async () => {
+    const leaver = await joinTeam(owner, "Saindo");
+    const leaverKey = await createApiKey(leaver, "saindo");
+    const { data } = await createSecretAs(leaver, "leaver-secret", [leaverKey.id]);
+    const removed = await call(`/v1/organizations/members/${await memberIdOf(owner, leaver)}`, {
+      method: "DELETE",
+      cookie: owner.cookie,
+    });
+    expect(removed.status).toBe(200);
+    expect(db.query("SELECT 1 FROM user_secrets WHERE id = ?").get(data.id)).toBeNull();
+    expect(db.query("SELECT 1 FROM user_secret_grants WHERE secret_id = ?").get(data.id)).toBeNull();
   });
 });
 

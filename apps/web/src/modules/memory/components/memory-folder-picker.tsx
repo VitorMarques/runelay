@@ -7,7 +7,7 @@ import { Popover } from "@/components/ui/overlay/popover";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { findFolder, orderFolders } from "@/modules/memory/utils/memory-folders";
-import { MemoryFolderDot } from "./memory-folder-dot";
+import { MemoryFolderIcon } from "./memory-folder-icon";
 
 interface MemoryFolderPickerProps {
   folders: MemoryFolderView[];
@@ -49,7 +49,7 @@ export function MemoryFolderPicker({
       onClick={() => choose(folderId)}
       className={cn("min-h-10 w-full justify-start sm:min-h-8", folder?.parentId && "pl-7")}
     >
-      <MemoryFolderDot color={folder?.color} />
+      <MemoryFolderIcon color={folder?.color} />
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       {value === folderId && <HugeiconsIcon icon={Tick02Icon} strokeWidth={1.6} aria-hidden />}
     </Button>
@@ -66,7 +66,7 @@ export function MemoryFolderPicker({
       trigger={
         trigger ?? (
           <Button type="button" variant="glass" size="sm" className={cn("max-w-full justify-start", className)}>
-            <MemoryFolderDot color={current?.color} />
+            <MemoryFolderIcon color={current?.color} />
             <span className="min-w-0 truncate">{current?.name ?? none}</span>
             <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
           </Button>

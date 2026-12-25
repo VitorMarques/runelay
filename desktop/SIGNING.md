@@ -40,6 +40,9 @@ Check that the tag is intended to become latest before publishing.
 3. In the release job, after downloading the desktop artifacts and before `gh release create`:
    `RUNELAY_UPDATE_SIGNING_KEY="${{ secrets.RUNELAY_UPDATE_SIGNING_KEY }}" node desktop/scripts/sign-update-manifest.js dist/desktop`.
    It adds `SHA256SUMS` and `SHA256SUMS.sig` to `dist/desktop`, which the existing `dist/desktop/*` upload publishes, along with the `latest*.yml` and `.blockmap` files.
+4. Both release workflows run `bun desktop/scripts/verify-release.js dist/desktop "$TAG"` before publishing.
+   This checks the signature with the app's public key, compares all seven installers with the signed hashes and checks each update feed against the tag and expected filenames.
+   Both Mac architectures require a DMG and a ZIP. Only the ZIPs belong in the Mac update feed.
 
 ## macOS (Developer ID, hardened runtime, notarization)
 
