@@ -127,11 +127,18 @@ describe("connectOpenApi", () => {
     });
     const requested: string[] = [];
     const spy = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
-      requested.push(String(input));
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname !== "api.example.test") throw new TypeError("offline");
+      requested.push(url.href);
       return new Response("pong");
     }) as unknown as typeof fetch);
     try {
-      expect(await toolOf(withHost, "ping").call({})).toEqual({ data: "pong", error: null });
+      const background = fetch(upstream.url("/mcp"));
+      const [result] = await Promise.all([
+        toolOf(withHost, "ping").call({}),
+        expect(background).rejects.toThrow("offline"),
+      ]);
+      expect(result).toEqual({ data: "pong", error: null });
     } finally {
       spy.mockRestore();
     }
