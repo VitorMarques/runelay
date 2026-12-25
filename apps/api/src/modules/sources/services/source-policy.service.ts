@@ -1,5 +1,7 @@
 import { fail, ok, type Result, type SourceConfig } from "@runelay/shared";
 import { env } from "@/config/env";
+import { findInstanceAdminId } from "@/modules/auth/repositories/user.repository";
+import { STDIO_FORBIDDEN_MESSAGE } from "@/modules/sources/constants/source-policy.constants";
 import type { SourceActor } from "@/modules/sources/types/source-policy.types";
 import { resolvesToPrivateAddress } from "@/modules/sources/utils/private-address";
 
@@ -15,8 +17,9 @@ export const checkSourcePolicy = async (config: SourceConfig, actor: SourceActor
     if (!env.RUNELAY_ENABLE_STDIO) {
       return fail("FORBIDDEN", "Conexões por comando local estão desligadas neste servidor (RUNELAY_ENABLE_STDIO).");
     }
-    if (actor.authMethod !== "session" || (actor.role !== "owner" && actor.role !== "admin")) {
-      return fail("FORBIDDEN", "Só owner ou admin, logado no painel, cria conexão por comando local.");
+    const manages = actor.role === "owner" || actor.role === "admin";
+    if (actor.authMethod !== "session" || !manages || !actor.viewerId || actor.viewerId !== findInstanceAdminId()) {
+      return fail("FORBIDDEN", STDIO_FORBIDDEN_MESSAGE);
     }
   }
   for (const raw of urlsOf(config)) {

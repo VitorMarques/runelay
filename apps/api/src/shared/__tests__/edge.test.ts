@@ -39,6 +39,7 @@ const formPost = (path: string, fields: Record<string, string>) =>
 
 describe("access log", () => {
   test("drops credentials that travel in the path", () => {
+    expect(redactPath("/v1/invitations/abc123secret/accept")).toBe("/v1/invitations/:redacted/accept");
     expect(redactPath("/v1/google/files/payload.signature")).toBe("/v1/google/files/:redacted");
     expect(redactPath("/v1/cli/auth/poll-token-value")).toBe("/v1/cli/auth/:redacted");
     expect(redactPath("/v1/cli/auth/requests/ABCD-1234")).toBe("/v1/cli/auth/requests/:redacted");
@@ -50,9 +51,9 @@ describe("access log", () => {
   test("logs method, redacted path and status without the query string", async () => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
-      await call("/v1/google/files/secret-token-value?token=leak");
+      await call("/v1/invitations/secret-token-value?token=leak");
       const line = String(log.mock.calls.at(-1)?.[0]);
-      expect(line).toStartWith("GET /v1/google/files/:redacted ");
+      expect(line).toStartWith("GET /v1/invitations/:redacted ");
       expect(line).not.toContain("leak");
       expect(line).not.toContain("secret-token-value");
     } finally {

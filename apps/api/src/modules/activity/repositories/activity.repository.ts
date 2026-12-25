@@ -11,20 +11,77 @@ import {
 } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { DAY_MS, RANKING_LIMIT, RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
-import type { ActivityBucketRow, OnboardingRow, ToolCallRecord } from "@/modules/activity/types/activity.types";
+import type {
+  ActivityBucketRow,
+  OnboardingRow,
+  ToolCallRecord,
+  TrackedItem,
+} from "@/modules/activity/types/activity.types";
+import { inHiddenFolder, memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
 import { likePattern } from "@/shared/utils/like-pattern";
 
-export const recordToolCall = ({ organizationId, apiKeyId, source, tool, ok, cached, durationMs }: ToolCallRecord) =>
-  attemptSync(
-    () =>
-      db
-        .query(
-          `INSERT INTO tool_calls (organization_id, api_key_id, source, tool, ok, cached, duration_ms)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(organizationId, apiKeyId, source, tool, ok ? 1 : 0, cached ? 1 : null, Math.round(durationMs)),
+const TRACKED_ITEM_SQL: Record<string, string> = {
+  [RESERVED_SOURCES.memories]: `SELECT CASE WHEN owner_user_id IS NULL THEN folder_id END AS folderId,
+    owner_user_id AS privateOwnerId FROM memories WHERE organization_id = ? AND slug = ?`,
+  [RESERVED_SOURCES.skills]: `SELECT NULL AS folderId, owner_user_id AS privateOwnerId FROM skills
+    WHERE organization_id = ? AND slug = ?`,
+};
+
+export const trackedItemOf = (organizationId: string, source: string, tool: string): TrackedItem | null => {
+  const sql = TRACKED_ITEM_SQL[source];
+  if (!sql) return null;
+  const item = attemptSync(
+    () => db.query<TrackedItem, [string, string]>(sql).get(organizationId, tool),
     "STORAGE_FAILED",
   );
+  return item.data;
+};
+
+export const releasePrivateCalls = (
+  organizationId: string,
+  source: "memories" | "skills",
+  slugs: string[],
+  ownerId: string | null,
+) =>
+  db
+    .query(
+      `UPDATE tool_calls SET private_owner_id = NULL
+       WHERE organization_id = ? AND source = ? AND private_owner_id = ? AND tool IN (SELECT value FROM json_each(?))`,
+    )
+    .run(organizationId, source, ownerId, JSON.stringify(slugs));
+
+export const recordToolCall = ({
+  organizationId,
+  apiKeyId,
+  callerUserId,
+  source,
+  tool,
+  itemBefore = null,
+  ok,
+  cached,
+  durationMs,
+}: ToolCallRecord) =>
+  attemptSync(() => {
+    const itemNow = trackedItemOf(organizationId, source, tool);
+    return db
+      .query(
+        `INSERT INTO tool_calls (organization_id, api_key_id, caller_user_id, source, tool, ok, cached, duration_ms,
+           folder_id, private_owner_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        organizationId,
+        apiKeyId,
+        callerUserId,
+        source,
+        tool,
+        ok ? 1 : 0,
+        cached ? 1 : null,
+        Math.round(durationMs),
+        itemNow?.folderId ?? itemBefore?.folderId ?? null,
+        (itemNow ?? itemBefore)?.privateOwnerId ?? null,
+      );
+  }, "STORAGE_FAILED");
 
 const RESERVED_SQL = Object.values(RESERVED_SOURCES)
   .map((source) => `'${source}'`)
@@ -35,8 +92,11 @@ const ownedByOther = (table: string, alias: string, column: string, viewer: stri
      AND owned.${column} = ${alias}.${column === "name" ? "source" : "tool"}
      AND owned.owner_user_id IS NOT NULL AND owned.owner_user_id IS NOT ${viewer})`;
 
-const hiddenCall = (alias: string, viewer: string) =>
-  `((${alias}.source = '${RESERVED_SOURCES.memories}' AND ${ownedByOther("memories", alias, "slug", viewer)})
+export const hiddenCall = (alias: string, viewer: string) =>
+  `((${alias}.private_owner_id IS NOT NULL AND ${alias}.private_owner_id IS NOT ${viewer})
+    OR (${alias}.source = '${RESERVED_SOURCES.memories}' AND (${inHiddenFolder(alias, viewer)}
+      OR EXISTS (SELECT 1 FROM memories owned WHERE owned.organization_id = ${alias}.organization_id
+        AND owned.slug = ${alias}.tool AND NOT ${memoryVisibleTo("owned", viewer)})))
     OR (${alias}.source = '${RESERVED_SOURCES.skills}' AND ${ownedByOther("skills", alias, "slug", viewer)})
     OR (${alias}.source NOT IN (${RESERVED_SQL}) AND ${ownedByOther("sources", alias, "name", viewer)}))`;
 
@@ -53,7 +113,7 @@ const isContext = ({ source }: ActivityBucketRow) => RESERVED_NAMES.includes(sou
 const sumOf = (rows: ActivityBucketRow[], field: "calls" | "errors" | "durationMs") =>
   rows.reduce((total, row) => total + row[field], 0);
 
-const round = (value: number, digits = 0) => {
+export const round = (value: number, digits = 0) => {
   const factor = 10 ** digits;
   return (Math.sign(value) * Math.round(Math.abs(value) * factor)) / factor;
 };
@@ -88,7 +148,7 @@ const recentUsage = (rows: ActivityBucketRow[], source: string): RecentUsageView
     .sort((a, b) => (a.lastUsedAt === b.lastUsedAt ? byName(a, b) : a.lastUsedAt < b.lastUsedAt ? 1 : -1))
     .slice(0, RANKING_LIMIT);
 
-const dayBefore = (now: number, days: number) => new Date(now - days * DAY_MS).toISOString().slice(0, 10);
+export const dayBefore = (now: number, days: number) => new Date(now - days * DAY_MS).toISOString().slice(0, 10);
 
 export const summarizeActivity = (
   organizationId: string,
@@ -101,10 +161,10 @@ export const summarizeActivity = (
     const rows = db
       .query<ActivityBucketRow, [string, string, string | null]>(
         `WITH buckets AS MATERIALIZED (
-           SELECT organization_id, substr(created_at, 1, 10) AS day, source, tool, COUNT(*) AS calls,
-             SUM(ok = 0) AS errors, SUM(duration_ms) AS durationMs, MAX(created_at) AS lastUsedAt
+           SELECT organization_id, folder_id, private_owner_id, substr(created_at, 1, 10) AS day, source, tool,
+             COUNT(*) AS calls, SUM(ok = 0) AS errors, SUM(duration_ms) AS durationMs, MAX(created_at) AS lastUsedAt
            FROM tool_calls WHERE organization_id = ?1 AND created_at >= ?2
-           GROUP BY day, source, tool
+           GROUP BY day, source, tool, folder_id, private_owner_id
          )
          SELECT day, source, tool, calls, errors, durationMs, lastUsedAt FROM buckets
          WHERE NOT ${hiddenCall("buckets", "?3")}`,
@@ -177,8 +237,6 @@ export const listActivityCalls = (
       status: status === undefined ? null : status === "ok" ? 1 : 0,
       query: query ? likePattern(query) : null,
     };
-    const total =
-      db.query<{ total: number }, typeof params>(`SELECT COUNT(*) AS total ${CALLS_FILTER}`).get(params)?.total ?? 0;
     const rows = db
       .query<
         Omit<ActivityCallView, "ok" | "cached"> & { ok: 0 | 1; cached: 1 | null },
@@ -189,6 +247,9 @@ export const listActivityCalls = (
          ${CALLS_FILTER} ORDER BY t.created_at DESC, t.id DESC LIMIT $limit OFFSET $cursor`,
       )
       .all({ ...params, limit, cursor });
+    if (rows.length < limit && (cursor === 0 || rows.length > 0)) return { total: cursor + rows.length, rows };
+    const total =
+      db.query<{ total: number }, typeof params>(`SELECT COUNT(*) AS total ${CALLS_FILTER}`).get(params)?.total ?? 0;
     return { total, rows };
   }, "STORAGE_FAILED");
   if (result.error) return result;

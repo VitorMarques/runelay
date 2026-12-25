@@ -17,7 +17,7 @@ import {
 import { z } from "zod";
 import { env } from "@/config/env";
 import { RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
-import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
+import { recordToolCall, trackedItemOf } from "@/modules/activity/repositories/activity.repository";
 import { findTool } from "@/modules/connectors/services/connection.service";
 import { pinnedInstructions, searchContextWithBodies } from "@/modules/context/services/context.service";
 import { EXECUTE_WRITE_INTRO } from "@/modules/gateway/constants/codemode.constants";
@@ -81,13 +81,16 @@ export const createGatewayServer = (caller: GatewayCaller) => {
   }
 
   const track = async (source: string, tool: string, run: () => CallToolResult | Promise<CallToolResult>) => {
+    const itemBefore = trackedItemOf(organizationId, source, tool);
     const startedAt = performance.now();
     const response = await run();
     recordToolCall({
       organizationId,
       apiKeyId: caller.apiKeyId,
+      callerUserId: viewerId,
       source,
       tool,
+      itemBefore,
       ok: !response.isError,
       durationMs: performance.now() - startedAt,
     });

@@ -1,11 +1,15 @@
 import type { MeView, SetupStatusView } from "@runelay/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { ME_QUERY_KEY } from "@/lib/query-client";
+
+export const fetchMe = () => api.get<MeView>("/me");
 
 export const meQuery = queryOptions({
-  queryKey: ["me"],
-  queryFn: () => api.get<MeView>("/me"),
+  queryKey: ME_QUERY_KEY,
+  queryFn: fetchMe,
   staleTime: Number.POSITIVE_INFINITY,
+  refetchOnWindowFocus: "always",
 });
 
 export const setupStatusQuery = queryOptions({
