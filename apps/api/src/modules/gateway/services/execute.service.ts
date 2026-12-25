@@ -10,7 +10,7 @@ import { runelayNamespace } from "@/modules/gateway/services/runelay-namespace";
 import { callTrackedTool } from "@/modules/gateway/services/tool-call.service";
 import type { ExecuteOutput, GatewayCaller, LazyToolSet, ToolNamespace } from "@/modules/gateway/types/gateway.types";
 import { toIdentifier } from "@/modules/gateway/utils/schema-to-typescript";
-import { listSources } from "@/modules/sources/repositories/source.repository";
+import { listEnabledSources } from "@/modules/sources/repositories/source.repository";
 
 export const runCode = async (
   caller: GatewayCaller,
@@ -32,7 +32,7 @@ const runCodeInSlot = async (
   allowWrites: boolean,
 ): Promise<Result<ExecuteOutput>> => {
   const { organizationId, viewerId } = caller;
-  const listed = listSources(organizationId, viewerId);
+  const listed = listEnabledSources(organizationId, viewerId);
   if (listed.error) return listed;
   const sources = connectorSources(listed.data);
   const loaded = new Map<string, Promise<Result<Tool[]>>>();
