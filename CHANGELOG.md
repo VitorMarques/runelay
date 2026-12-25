@@ -28,6 +28,10 @@
 - The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
 - `GET /v1/activity/usage` returns the same numbers in pages.
 
+### Panel
+
+- Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
+
 ### Memory
 
 - A root memory folder can be restricted to some roles, from the folder dialog or with `PATCH /v1/memory-folders/:id/access`. People without one of those roles, and their agents, no longer see the folder, its subfolders, its memories or their activity. Owner and Admin always see everything.
