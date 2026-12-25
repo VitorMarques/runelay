@@ -38,7 +38,6 @@ import type {
   StoredMemoryRow,
 } from "@/modules/memories/types/memory.types";
 import { parseLinks } from "@/modules/memories/utils/parse-links";
-import { folderScope } from "@/modules/memory-folders/constants/memory-folder.constants";
 import { readFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
 import { effectiveRoleIds, inHiddenFolder, memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
@@ -138,8 +137,10 @@ export const listMemories = (
   }
   if (folder === MEMORY_FOLDER_NONE) where.push("m.folder_id IS NULL");
   else if (folder) {
-    where.push(folderScope("m"));
-    params.push(folder, folder);
+    where.push(
+      "m.folder_id IN (SELECT ? UNION ALL SELECT id FROM memory_folders WHERE organization_id = ? AND parent_id = ?)",
+    );
+    params.push(folder, organizationId, folder);
   }
   if (match) {
     where.push("memories_fts MATCH ?");
