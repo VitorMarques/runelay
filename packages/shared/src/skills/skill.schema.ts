@@ -33,6 +33,7 @@ export const skillDocumentFilenameSchema = z
 export const uploadSkillSchema = z.object({
   filename: skillDocumentFilenameSchema,
   content: z.string().trim().min(1).max(SKILL_DOCUMENT_LIMIT),
+  visibility: visibilitySchema.optional(),
 });
 
 const skillFields = {

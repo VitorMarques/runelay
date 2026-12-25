@@ -6,6 +6,7 @@ import type {
   SkillListItemView,
   SkillView,
   UpdateSkillInput,
+  UploadSkillInput,
   Visibility,
 } from "@runelay/shared";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
@@ -56,5 +57,4 @@ interface InstallGithubSkillsInput {
 export const installGithubSkills = (input: InstallGithubSkillsInput) =>
   api.post<SkillInstallView>("/skills/github/install-many", input);
 
-export const uploadSkill = (filename: string, content: string) =>
-  api.post<SkillView>("/skills/upload", { filename, content });
+export const uploadSkill = (input: UploadSkillInput) => api.post<SkillView>("/skills/upload", input);

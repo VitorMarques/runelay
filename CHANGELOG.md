@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Skills
+
+- A skill added from a file as private is private from the first save, and no longer needs permission to delete skills.
+
 ## v1.3.9
 
 ### Connectors
