@@ -8,6 +8,10 @@ export interface RoleRow {
   permissions: string;
 }
 
+export interface CountedRoleRow extends RoleRow {
+  memberCount: number;
+}
+
 export interface RoleFields {
   name: string;
   icon: RoleIcon;

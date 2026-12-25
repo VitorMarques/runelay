@@ -201,7 +201,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sed "s#ghcr.io/andsu-dev/runelay#ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/runelay#" deploy/compose.yaml > compose.yaml
+          sed "s#ghcr.io/[^/]*/runelay:#ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/runelay:#" deploy/compose.yaml > compose.yaml
           awk -v tag="## $TAG" '$0 == tag {found=1; next} /^## / && found {exit} found' CHANGELOG.md > release-notes.md
           gh release create "$TAG" deploy/install.sh compose.yaml dist/desktop/* \
             --title "runelay $TAG" --notes-file release-notes.md --verify-tag

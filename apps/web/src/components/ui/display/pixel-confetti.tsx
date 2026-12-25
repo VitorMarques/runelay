@@ -37,11 +37,7 @@ const createPieces = (): Piece[] =>
     tone: TONES[id % TONES.length] ?? "bg-foreground",
   }));
 
-interface PixelConfettiProps {
-  onDone?: () => void;
-}
-
-export function PixelConfetti({ onDone }: PixelConfettiProps) {
+export function PixelConfetti() {
   const [pieces] = useState(createPieces);
 
   return (
@@ -57,7 +53,6 @@ export function PixelConfetti({ onDone }: PixelConfettiProps) {
             opacity: [1, 1, 0],
           }}
           transition={{ duration: 1.6, delay: piece.delay, ease: [0.22, 1, 0.36, 1], times: [0, 0.35, 1] }}
-          onAnimationComplete={piece.id === 0 ? onDone : undefined}
           style={{ width: piece.size, height: piece.size }}
           className={cn("absolute top-0", piece.tone)}
         />

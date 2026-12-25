@@ -6,6 +6,10 @@
 
 - A skill added from a file as private is private from the first save, and no longer needs permission to delete skills. The panel uses the new `POST /v1/skills/upload/private`; on an older server it fails without saving anything.
 
+### Desktop
+
+- "Switch server" shows the servers you already saved. They were listed but stayed hidden.
+
 ### Teams
 
 - Teams are back in the self-hosted edition: the Team menu, members, invite links, built-in and custom roles, and the `/v1/organizations/members`, `/v1/organizations/invitations`, `/v1/organizations/roles` and `/v1/invitations` endpoints.
@@ -31,6 +35,10 @@
 - The columns of the Usage table sort it: calls, error rate, tokens and last use.
 - The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
 - `GET /v1/activity/usage` returns the same numbers in pages.
+
+### Panel
+
+- Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
 
 ### Memory
 
