@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { fail, ok } from "@runelay/shared";
+import { db } from "@/db/connection";
 import * as openapiClient from "@/modules/connectors/clients/openapi.client";
 import { SEARCH_CONNECT_WAIT_MS } from "@/modules/connectors/constants/connector.constants";
 import {
@@ -7,10 +8,17 @@ import {
   disconnectSource,
   findTool,
   listLiveTools,
+  listSourceTools,
 } from "@/modules/connectors/services/connection.service";
 import { runCode } from "@/modules/gateway/services/execute.service";
-import { findSource, updateEnabled, upsertSource } from "@/modules/sources/repositories/source.repository";
-import { signUp, type TestAccount } from "../../../../../test/helpers";
+import {
+  findSource,
+  updateEnabled,
+  updateStatus,
+  upsertSource,
+} from "@/modules/sources/repositories/source.repository";
+import { createAccount } from "../../../../../test/account-helpers";
+import type { TestAccount } from "../../../../../test/helpers";
 import { closedUrl, type FakeMcpServer, INLINE_SPEC, startFakeMcp, withEnv } from "../../../../../test/sources-helpers";
 
 let account: TestAccount;
@@ -22,7 +30,7 @@ const key = (name: string) => ({ organizationId: account.organizationId, name })
 
 beforeAll(async () => {
   restore = withEnv("RUNELAY_ALLOW_PRIVATE_URLS", true);
-  account = await signUp("Connections");
+  account = await createAccount("Connections");
   server = startFakeMcp();
   locked = startFakeMcp({ requireToken: true });
   upsertSource(account.organizationId, { name: "remote", config: { kind: "mcp", url: server.mcpUrl, headers: {} } });
@@ -48,6 +56,23 @@ test("lists tools of enabled sources, connecting lazily and skipping sources tha
   expect(tools.data?.map((tool) => `${tool.source}.${tool.name}`).sort()).toEqual(["api.ping", "remote.echo"]);
   const again = await listLiveTools(account.organizationId);
   expect(again.data).toHaveLength(2);
+});
+
+test("reports unreadable credentials, tolerates network failures and keeps other sources callable", async () => {
+  const { organizationId } = await createAccount("Unreadable");
+  const spec = { kind: "openapi", spec: INLINE_SPEC, baseUrl: null, headers: {}, query: {} } as const;
+  upsertSource(organizationId, { name: "healthy", config: spec });
+  upsertSource(organizationId, { name: "down", config: { kind: "mcp", url: closedUrl(), headers: {} } });
+  expect((await listLiveTools(organizationId)).data?.map(({ source }) => source)).toEqual(["healthy"]);
+
+  upsertSource(organizationId, { name: "broken", config: spec });
+  updateStatus({ organizationId, name: "broken" }, { status: "ok", error: null, toolCount: 5 });
+  db.query("UPDATE sources SET config = 'unreadable' WHERE organization_id = ? AND name = 'broken'").run(
+    organizationId,
+  );
+  expect((await listSourceTools({ organizationId, name: "broken" })).error?.code).toBe("STORAGE_FAILED");
+  expect((await listLiveTools(organizationId)).error?.code).toBe("STORAGE_FAILED");
+  expect((await findTool(organizationId, "healthy.ping")).data?.source).toBe("healthy");
 });
 
 test("finds a live tool and calls it", async () => {
@@ -144,7 +169,7 @@ test("marks the source as needing auth when a live call is rejected for auth", a
 });
 
 test("a search skips a connection that is still opening and finds it once it is ready", async () => {
-  const { organizationId, userId } = await signUp("Slow connector");
+  const { organizationId, userId } = await createAccount("Slow connector");
   const config = { kind: "openapi" as const, spec: INLINE_SPEC, baseUrl: null, headers: {}, query: {} };
   upsertSource(organizationId, { name: "ready", config });
   await connectSource({ organizationId, name: "ready" });

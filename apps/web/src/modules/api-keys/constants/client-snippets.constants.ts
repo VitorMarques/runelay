@@ -1,4 +1,4 @@
-import { SETUP_COMMAND } from "@/modules/setup/constants/setup.constants";
+export const SETUP_COMMAND = (origin: string) => `npx -y runelay setup ${origin}`;
 
 export const CLIENT_SNIPPETS = [
   {

@@ -257,6 +257,34 @@ describe("loadConnection session renewal", () => {
     expect((await call).error?.code).toBe("TOOL_FAILED");
     expect(fresh.state.closed).toBe(true);
   });
+
+  test.each([1, 2])("closes the client once and keeps the discovery error when page %i fails", async (failingPage) => {
+    let pages = 0;
+    let closes = 0;
+    const { client } = fakeClient(answer);
+    const listTools = client.listTools.bind(client);
+    client.listTools = async () => {
+      pages += 1;
+      if (pages === failingPage) throw new Error("discovery failed");
+      return { ...(await listTools()), nextCursor: "next" };
+    };
+    client.close = async () => {
+      closes += 1;
+      throw new Error("close failed");
+    };
+    const loaded = await loadConnection(client, "fake");
+    expect(loaded.error).toMatchObject({ code: "CONNECTION_FAILED", message: "discovery failed" });
+    expect(pages).toBe(failingPage);
+    expect(closes).toBe(1);
+  });
+
+  test("keeps the client open after a successful discovery", async () => {
+    const { client, state } = fakeClient(answer);
+    const connected = await load(client, async () => fakeClient(answer).client);
+    expect(state.closed).toBe(false);
+    await connected.close();
+    expect(state.closed).toBe(true);
+  });
 });
 
 describe("connectStdio", () => {

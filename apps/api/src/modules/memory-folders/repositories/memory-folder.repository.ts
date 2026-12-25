@@ -104,13 +104,14 @@ export const insertFolder = (
   organizationId: string,
   id: string,
   { name, color, parentId, position }: CreateMemoryFolderInput,
+  roleIds: string[] | null = null,
 ): Result<null> =>
   attemptSync(() => {
     db.query(
-      `INSERT INTO memory_folders (organization_id, id, name, color, parent_id, position)
-       VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?6, (SELECT COALESCE(MAX(position) + 1, 0) FROM memory_folders
+      `INSERT INTO memory_folders (organization_id, id, name, color, parent_id, role_ids, position)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?7, COALESCE(?6, (SELECT COALESCE(MAX(position) + 1, 0) FROM memory_folders
          WHERE organization_id = ?1 AND COALESCE(parent_id, '') = COALESCE(?5, ''))))`,
-    ).run(organizationId, id, name, color, parentId ?? null, position ?? null);
+    ).run(organizationId, id, name, color, parentId ?? null, position ?? null, roleIds && JSON.stringify(roleIds));
     return null;
   }, "STORAGE_FAILED");
 

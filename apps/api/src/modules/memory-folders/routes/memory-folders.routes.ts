@@ -1,8 +1,14 @@
-import { createMemoryFolderSchema, updateMemoryFolderAccessSchema, updateMemoryFolderSchema } from "@runelay/shared";
+import {
+  createMemoryFolderSchema,
+  createRestrictedMemoryFolderSchema,
+  updateMemoryFolderAccessSchema,
+  updateMemoryFolderSchema,
+} from "@runelay/shared";
 import { Hono } from "hono";
 import { refuseApiKeys, requireOrganization } from "@/modules/auth/middlewares/authenticate";
 import {
   createMemoryFolder,
+  createRestrictedMemoryFolder,
   deleteMemoryFolder,
   listMemoryFolders,
   updateMemoryFolder,
@@ -18,6 +24,14 @@ export const memoryFoldersRoutes = new Hono<AppEnv>()
   .get("/", (c) => respond(c, listMemoryFolders(c.var.organizationId, c.var.viewerId)))
   .post("/", requirePermission("folders.manage"), validate("json", createMemoryFolderSchema), (c) =>
     respond(c, createMemoryFolder(c.var.organizationId, c.req.valid("json"), c.var.viewerId), 201),
+  )
+  .post(
+    "/restricted",
+    refuseApiKeys(),
+    requirePermission("folders.manage"),
+    requirePermission("roles.manage"),
+    validate("json", createRestrictedMemoryFolderSchema),
+    (c) => respond(c, createRestrictedMemoryFolder(c.var.organizationId, c.var.viewerId, c.req.valid("json")), 201),
   )
   .patch("/:id", requirePermission("folders.manage"), validate("json", updateMemoryFolderSchema), (c) =>
     respond(

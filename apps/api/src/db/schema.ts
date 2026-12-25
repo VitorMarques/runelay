@@ -273,4 +273,6 @@ export const MIGRATIONS = [
      ELSE (SELECT s.owner_user_id FROM skills s
        WHERE s.organization_id = tool_calls.organization_id AND s.slug = tool_calls.tool) END
    WHERE source IN ('memories', 'skills')`,
+  "CREATE INDEX IF NOT EXISTS memories_pinned ON memories (organization_id, name, folder_id) WHERE pinned = 1",
+  "CREATE INDEX IF NOT EXISTS tool_cache_created ON tool_cache (organization_id, created_at)",
 ];

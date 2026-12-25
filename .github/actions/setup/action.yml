@@ -1,6 +1,11 @@
 name: Setup bun workspace
 description: Installs bun, restores the bun install cache keyed on the lockfiles and installs the workspace dependencies.
 
+inputs:
+  scope:
+    description: Dependency set to install (all, lint or api)
+    default: all
+
 runs:
   using: composite
   steps:
@@ -11,9 +16,17 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: ~/.bun/install/cache
-        key: bun-${{ runner.os }}-${{ hashFiles('**/bun.lock') }}
-        restore-keys: bun-${{ runner.os }}-
+        key: bun-${{ runner.os }}-${{ inputs.scope }}-${{ hashFiles('bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-${{ inputs.scope }}-
 
     - name: Install workspace dependencies
       shell: bash
-      run: bun install --frozen-lockfile
+      env:
+        SCOPE: ${{ inputs.scope }}
+      run: |
+        case "$SCOPE" in
+          lint) bun install --frozen-lockfile --filter '!@runelay/*' ;;
+          api) bun install --frozen-lockfile --filter @runelay/api ;;
+          all) bun install --frozen-lockfile ;;
+          *) exit 1 ;;
+        esac

@@ -87,6 +87,7 @@ export const sourcesMessages = {
   },
   fields: {
     command: "Comando",
+    unclosedQuote: "Feche as aspas do comando.",
     specPlaceholder: "https://api.exemplo.com/openapi.json",
     baseUrlHint: "Opcional. Sem ela, vale a do próprio spec.",
     env: "Variáveis de ambiente",

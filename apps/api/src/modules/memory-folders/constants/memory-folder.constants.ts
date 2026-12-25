@@ -1,4 +1,5 @@
-import { effectiveRoleIds, folderVisibleTo, memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
+import { effectiveRoleIds, folderVisibleTo } from "@/modules/memory-folders/utils/folder-access";
+import { visibleTo } from "@/shared/utils/visibility";
 
 export const FOLDER_COLUMNS = "f.id, f.name, f.color, f.parent_id AS parentId, f.position";
 
@@ -6,7 +7,7 @@ export const FOLDER_ROW_COLUMNS = `${FOLDER_COLUMNS}, ${effectiveRoleIds("f")} I
 
 export const FOLDER_VIEW_SELECT = `SELECT ${FOLDER_COLUMNS}, ${effectiveRoleIds("f")} AS roleIds,
   (SELECT COUNT(*) FROM memories m
-   WHERE m.organization_id = f.organization_id AND m.folder_id = f.id AND ${memoryVisibleTo("m")}) AS memoryCount
+   WHERE m.organization_id = f.organization_id AND m.folder_id = f.id AND ${visibleTo("m")}) AS memoryCount
   FROM memory_folders f`;
 
 export const FOLDER_LIST_SQL = `${FOLDER_VIEW_SELECT} WHERE f.organization_id = ? AND ${folderVisibleTo("f")}

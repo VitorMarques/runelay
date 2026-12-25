@@ -38,9 +38,13 @@ import type {
   StoredMemoryRow,
 } from "@/modules/memories/types/memory.types";
 import { parseLinks } from "@/modules/memories/utils/parse-links";
-import { folderScope } from "@/modules/memory-folders/constants/memory-folder.constants";
 import { readFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
-import { effectiveRoleIds, inHiddenFolder, memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
+import {
+  effectiveRoleIds,
+  folderVisibleTo,
+  inHiddenFolder,
+  memoryVisibleTo,
+} from "@/modules/memory-folders/utils/folder-access";
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
 import { SQL_NOW } from "@/shared/constants/sql.constants";
 import { quotasEnabled, withinQuota } from "@/shared/quota";
@@ -138,8 +142,10 @@ export const listMemories = (
   }
   if (folder === MEMORY_FOLDER_NONE) where.push("m.folder_id IS NULL");
   else if (folder) {
-    where.push(folderScope("m"));
-    params.push(folder, folder);
+    where.push(
+      "m.folder_id IN (SELECT ? UNION ALL SELECT id FROM memory_folders WHERE organization_id = ? AND parent_id = ?)",
+    );
+    params.push(folder, organizationId, folder);
   }
   if (match) {
     where.push("memories_fts MATCH ?");
@@ -150,22 +156,20 @@ export const listMemories = (
     : "memories m";
   const order = match ? "bm25(memories_fts, 4, 6, 3, 1)" : "m.pinned DESC, m.updated_at DESC";
   return attemptSync(() => {
+    const rows = db
+      .query<MemoryListRow, SQLQueryBindings[]>(
+        `SELECT ${MEMORY_LIST_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      )
+      .all(viewerId, ...params, limit, cursor);
+    const items = rows.map((row) => ({ ...row, pinned: row.pinned === 1 }));
+    if (rows.length < limit && (cursor === 0 || rows.length > 0)) return pageOf(items, cursor + rows.length, cursor);
     const total =
       db
         .query<{ total: number }, SQLQueryBindings[]>(
           `SELECT COUNT(*) AS total FROM ${from} WHERE ${where.join(" AND ")}`,
         )
         .get(...params)?.total ?? 0;
-    const rows = db
-      .query<MemoryListRow, SQLQueryBindings[]>(
-        `SELECT ${MEMORY_LIST_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
-      )
-      .all(viewerId, ...params, limit, cursor);
-    return pageOf(
-      rows.map((row) => ({ ...row, pinned: row.pinned === 1 })),
-      total,
-      cursor,
-    );
+    return pageOf(items, total, cursor);
   }, "STORAGE_FAILED");
 };
 
@@ -223,6 +227,21 @@ export const memoryExists = (organizationId: string, slug: string, viewerId: str
   );
   return row.error ? row : ok(row.data !== null);
 };
+
+export const readMemoryBody = (
+  organizationId: string,
+  slug: string,
+  viewerId: string | null = null,
+): Result<string | null> =>
+  attemptSync(
+    () =>
+      db
+        .query<{ body: string }, [string, string, string | null]>(
+          `SELECT body FROM memories WHERE organization_id = ? AND slug = ? AND ${memoryVisibleTo("memories")}`,
+        )
+        .get(organizationId, slug, viewerId)?.body ?? null,
+    "STORAGE_FAILED",
+  );
 
 export const memoryInHiddenFolder = (organizationId: string, slug: string, viewerId: string | null): Result<boolean> =>
   attemptSync(
@@ -559,6 +578,29 @@ export const updateMemoriesOwner = (
     "STORAGE_FAILED",
   );
 
+export const findMissingImportFolder = (
+  organizationId: string,
+  memories: ImportedMemoryInput[],
+  viewerId: string | null = null,
+): Result<string | null> => {
+  const filed = memories.flatMap(({ slug, folderId }) => (folderId ? [{ slug, folderId }] : []));
+  if (filed.length === 0) return ok(null);
+  return attemptSync(
+    () =>
+      db
+        .query<{ folderId: string }, [string, string, string | null]>(
+          `SELECT i.value ->> 'folderId' AS folderId FROM json_each(?1) i
+           WHERE NOT EXISTS (SELECT 1 FROM memories m
+               WHERE m.organization_id = ?2 AND m.slug = i.value ->> 'slug')
+             AND NOT EXISTS (SELECT 1 FROM memory_folders f
+               WHERE f.organization_id = ?2 AND f.id = i.value ->> 'folderId' AND ${folderVisibleTo("f", "?3")})
+           LIMIT 1`,
+        )
+        .get(JSON.stringify(filed), organizationId, viewerId)?.folderId ?? null,
+    "STORAGE_FAILED",
+  );
+};
+
 export const upsertMemories = (
   organizationId: string,
   memories: ImportedMemoryInput[],
@@ -568,7 +610,8 @@ export const upsertMemories = (
   attemptSync(
     db.transaction(() => {
       const stored = db.query<StoredMemoryRow, [string | null, string, string]>(
-        `SELECT name, description, type, body, pinned, updated_at AS updatedAt, ${memoryVisibleTo("memories")} AS visible
+        `SELECT name, description, type, body, pinned, updated_at AS updatedAt, owner_user_id AS ownerId,
+           ${memoryVisibleTo("memories")} AS visible
          FROM memories WHERE organization_id = ? AND slug = ?`,
       );
       const version = db.query(
@@ -577,7 +620,8 @@ export const upsertMemories = (
          WHERE organization_id = ? AND slug = ? AND (name <> ? OR description <> ? OR body <> ?)`,
       );
       const upsert = db.query(
-        `INSERT INTO memories (organization_id, slug, name, description, type, body, pinned) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO memories (organization_id, slug, name, description, type, body, pinned, owner_user_id, folder_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(organization_id, slug) DO UPDATE SET
            name = excluded.name, description = excluded.description, type = excluded.type, body = excluded.body,
            pinned = excluded.pinned, updated_at = ${SQL_NOW}`,
@@ -595,7 +639,8 @@ export const upsertMemories = (
           unchanged.push(memory.slug);
           continue;
         }
-        if (isStoredNewer(current?.updatedAt, memory.updatedAt)) {
+        const exposesPrivate = memory.visibility === "private" && current?.ownerId === null;
+        if (exposesPrivate || isStoredNewer(current?.updatedAt, memory.updatedAt)) {
           skipped.push(memory.slug);
           continue;
         }
@@ -609,6 +654,8 @@ export const upsertMemories = (
           memory.type,
           memory.body,
           memory.pinned ? 1 : 0,
+          ownerFor(memory.visibility, viewerId) ?? null,
+          memory.folderId ?? null,
         );
         syncDerived(organizationId, memory);
       }

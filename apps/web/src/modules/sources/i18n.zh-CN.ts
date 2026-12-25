@@ -88,6 +88,7 @@ export const sourcesMessages: MessagesShape<typeof ptBR> = {
   },
   fields: {
     command: "命令",
+    unclosedQuote: "请补全命令中的引号。",
     specPlaceholder: "https://api.example.com/openapi.json",
     baseUrlHint: "可选。留空时使用规范中自带的 URL。",
     env: "环境变量",

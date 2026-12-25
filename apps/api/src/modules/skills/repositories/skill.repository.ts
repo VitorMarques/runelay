@@ -83,12 +83,11 @@ const fileKey = (files: SkillFileInput[]) =>
     [...files].sort((left, right) => left.path.localeCompare(right.path)).map(({ path, content }) => [path, content]),
   );
 
-const isSameSkill = (stored: StoredSkillRow, files: SkillFileInput[], skill: ImportedSkillInput) =>
+const sameSkillFields = (stored: StoredSkillRow, skill: ImportedSkillInput) =>
   stored.name === skill.name &&
   stored.description === skill.description &&
   stored.body === skill.body &&
-  stored.enabled === (skill.enabled ? 1 : 0) &&
-  fileKey(files) === fileKey(skill.files);
+  stored.enabled === (skill.enabled ? 1 : 0);
 
 export const listSkills = (
   organizationId: string,
@@ -348,7 +347,8 @@ export const upsertSkills = (
         "SELECT path, content FROM skill_files WHERE organization_id = ? AND skill_slug = ?",
       );
       const upsert = db.query(
-        `INSERT INTO skills (organization_id, slug, name, description, body, enabled) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO skills (organization_id, slug, name, description, body, enabled, owner_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(organization_id, slug) DO UPDATE SET
            name = excluded.name, description = excluded.description, body = excluded.body,
            enabled = excluded.enabled, updated_at = ${SQL_NOW}`,
@@ -361,15 +361,28 @@ export const upsertSkills = (
           skipped.push(skill.slug);
           continue;
         }
-        if (current && isSameSkill(current, storedFiles.all(organizationId, skill.slug), skill)) {
+        if (
+          current &&
+          sameSkillFields(current, skill) &&
+          fileKey(storedFiles.all(organizationId, skill.slug)) === fileKey(skill.files)
+        ) {
           unchanged.push(skill.slug);
           continue;
         }
-        if (isStoredNewer(current?.updatedAt, skill.updatedAt)) {
+        const exposesPrivate = skill.visibility === "private" && current?.ownerId === null;
+        if (exposesPrivate || isStoredNewer(current?.updatedAt, skill.updatedAt)) {
           skipped.push(skill.slug);
           continue;
         }
-        upsert.run(organizationId, skill.slug, skill.name, skill.description, skill.body, skill.enabled ? 1 : 0);
+        upsert.run(
+          organizationId,
+          skill.slug,
+          skill.name,
+          skill.description,
+          skill.body,
+          skill.enabled ? 1 : 0,
+          ownerFor(skill.visibility, viewerId) ?? null,
+        );
         replaceFiles(organizationId, skill.slug, skill.files);
         syncSearch(organizationId, skill);
       }
