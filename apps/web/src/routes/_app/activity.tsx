@@ -12,7 +12,9 @@ import { ActivityStats, STATS_RANGE_DAYS } from "@/modules/activity/components/a
 import { ActivityStatsSkeleton } from "@/modules/activity/components/activity-stats-skeleton";
 import { UsagePanel } from "@/modules/activity/components/usage-panel";
 import { USAGE_RANGES } from "@/modules/activity/constants/usage.constants";
+import { usageAccessOf } from "@/modules/activity/utils/usage-access";
 import { apiKeysQuery } from "@/modules/api-keys/api/api-keys.api";
+import { meQuery } from "@/modules/auth/api/session.api";
 import { activitySummaryQuery } from "@/modules/overview/api/activity.api";
 
 const TABS = ["calls", "usage"] as const;
@@ -40,7 +42,9 @@ export const Route = createFileRoute("/_app/activity")({
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }) => {
     if (deps.tab === "usage") {
-      void context.queryClient.prefetchInfiniteQuery(activityUsageQuery(usageFilterOf(deps)));
+      const me = context.queryClient.getQueryData(meQuery.queryKey);
+      const { allowed } = usageAccessOf(usageFilterOf(deps), me?.organization.permissions);
+      void context.queryClient.prefetchInfiniteQuery(activityUsageQuery(allowed));
       return;
     }
     void context.queryClient.prefetchInfiniteQuery(activityCallsQuery(callsFilterOf(deps)));

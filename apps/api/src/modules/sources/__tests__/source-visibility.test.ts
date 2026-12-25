@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { BulkUpdateView, MemoryFolderView, SourcesSummaryView, SourceView } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { withQueryFaultAsync } from "../../../../test/db-fault-helpers";
@@ -69,10 +69,6 @@ beforeAll(async () => {
   expect((await createSource(as(owner), "team_docs")).status).toBe(201);
   const secret = await createSource(as(owner), "secret_docs", { visibility: "private" });
   expect(secret.status).toBe(201);
-});
-
-afterEach(() => {
-  for (const restore of restores.splice(1).reverse()) restore();
 });
 
 afterAll(() => {

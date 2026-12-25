@@ -118,6 +118,7 @@ export const connectMcpRemote = async (key: SourceKey, config: McpRemoteConfig):
     try {
       await client.connect(new SSEClientTransport(url, options));
     } catch (sseError) {
+      await client.close().catch(() => {});
       if (sseError instanceof UnauthorizedError) return fail("NEEDS_AUTH");
       return fail("CONNECTION_FAILED", errorMessage(streamableError));
     }

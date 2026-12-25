@@ -38,12 +38,14 @@ test("pages through every tool with its access counts", async () => {
   expect(first.data.nextCursor).toBe(2);
   expect(first.data.counts.read + first.data.counts.write).toBe(first.data.counts.all);
   const second = await tools("?limit=2&cursor=2");
-  expect(second.data.items[0]?.name).not.toBe(first.data.items[0]?.name);
+  expect(second.data.items).toHaveLength(2);
+  expect(new Set([...first.data.items, ...second.data.items].map(({ name }) => name)).size).toBe(4);
 });
 
 test("filters by access and query on the server", async () => {
   const write = await tools("?access=write");
   expect(write.data.total).toBe(write.data.counts.write);
+  expect(write.data.items.map(({ name }) => name).sort()).toEqual(["create_item", "put__items"]);
   expect(write.data.items.every(({ readOnly }) => !readOnly)).toBe(true);
   const { data } = await tools("?query=getItem&access=read");
   expect(data.items[0]).toMatchObject({ name: "getItem", readOnly: true });
