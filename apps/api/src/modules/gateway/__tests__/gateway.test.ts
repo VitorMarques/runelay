@@ -5,6 +5,7 @@ import { db } from "@/db/connection";
 import { PINNED_TRUNCATED } from "@/modules/context/constants/context.constants";
 import { GATEWAY_INSTRUCTIONS_MAX_CHARS } from "@/modules/gateway/constants/gateway.constants";
 import { runCode } from "@/modules/gateway/services/execute.service";
+import { upsertSource } from "@/modules/sources/repositories/source.repository";
 import {
   connectGateway,
   OPENAPI_BULK_COUNT,
@@ -14,6 +15,7 @@ import {
   textOf,
 } from "../../../../test/gateway-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
+import { closedUrl, INLINE_SPEC } from "../../../../test/sources-helpers";
 import { joinTeam } from "../../../../test/team-helpers";
 
 const mcpUpstream = startMcpUpstream();
@@ -324,6 +326,26 @@ describe("execute", () => {
     }[];
     expect(memory.map(({ path }) => path)).toContain("runelay.read_memory");
     expect(memory).toHaveLength(3);
+  });
+
+  test("codemode.search reports unreadable credentials, tolerates network failures and keeps unrelated code running", async () => {
+    const { organizationId, userId } = await signUp("Unreadable search");
+    const caller = { organizationId, apiKeyId: null, viewerId: userId };
+    const config = { kind: "openapi", spec: INLINE_SPEC, baseUrl: null, headers: {}, query: {} } as const;
+    const search = `return await codemode.search({ query: "healthy ping" });`;
+    upsertSource(organizationId, { name: "healthy", config });
+    upsertSource(organizationId, { name: "down", config: { kind: "mcp", url: closedUrl(), headers: {} } });
+    const partial = await runCode(caller, search);
+    expect(partial.data?.result).toMatchObject({ data: [{ path: "healthy.ping" }], error: null });
+
+    upsertSource(organizationId, { name: "broken", config });
+    db.query("UPDATE sources SET config = 'unreadable' WHERE organization_id = ? AND name = 'broken'").run(
+      organizationId,
+    );
+    const result = await runCode(caller, search);
+    expect(result.data?.result).toMatchObject({ data: null, error: { code: "STORAGE_FAILED" } });
+    const unrelated = await runCode(caller, `return await codemode.describe({ path: "healthy.ping" });`);
+    expect(unrelated.data?.result).toMatchObject({ error: null });
   });
 
   test("codemode.describe returns TypeScript for connector tools and built-ins", async () => {

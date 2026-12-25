@@ -69,6 +69,8 @@ export const codemodeNamespace = (caller: GatewayCaller, { sources, toolsOf }: C
       const loaded = await Promise.all(
         sources.filter(({ status }) => status !== "needs_auth").map(({ name }) => toolsOf(name)),
       );
+      const unreadable = loaded.find(({ error }) => error?.code === "STORAGE_FAILED");
+      if (unreadable?.error) return unreadable;
       const connectorEntries = loaded
         .flatMap(({ data }) => data ?? [])
         .map(({ source, name, description }) => ({
