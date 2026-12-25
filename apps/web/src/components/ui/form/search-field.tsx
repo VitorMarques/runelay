@@ -1,6 +1,6 @@
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { type ChangeEvent, useRef, useState } from "react";
+import { type ChangeEvent, useCallback, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Input } from "./input";
 
@@ -15,17 +15,34 @@ interface SearchFieldProps {
 
 export function SearchField({ value, onSearch, placeholder, delay = 280, className, autoFocus }: SearchFieldProps) {
   const [draft, setDraft] = useState(value);
+  const [current, setCurrent] = useState(value);
+  const [sent, setSent] = useState<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancelOnUnmount = useCallback(() => () => clearTimeout(timer.current), []);
+
+  if (value !== current) {
+    const echo = sent.indexOf(value);
+    setCurrent(value);
+    setSent(echo < 0 ? [] : sent.slice(echo + 1));
+    if (echo < 0) {
+      clearTimeout(timer.current);
+      setDraft(value);
+    }
+  }
 
   const change = (event: ChangeEvent<HTMLInputElement>) => {
     const next = event.target.value;
     setDraft(next);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => onSearch(next.trim()), delay);
+    timer.current = setTimeout(() => {
+      const query = next.trim();
+      setSent((previous) => [...previous, query]);
+      onSearch(query);
+    }, delay);
   };
 
   return (
-    <div className={cn("relative w-full", className)}>
+    <div ref={cancelOnUnmount} className={cn("relative w-full", className)}>
       <HugeiconsIcon
         icon={Search01Icon}
         size={16}
