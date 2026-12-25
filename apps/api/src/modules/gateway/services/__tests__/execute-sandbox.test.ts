@@ -23,7 +23,6 @@ const tools: ToolNamespace = {
   },
   linear: {
     create_issue: async (args) => {
-      await Bun.sleep(20);
       calls.push(`linear.create_issue ${JSON.stringify(args)}`);
       return ok({ title: args?.title, assignee: args?.assignee });
     },
@@ -55,17 +54,28 @@ describe("runInSandbox", () => {
   });
 
   test("runs tool calls with Promise.all", async () => {
-    const startedAt = performance.now();
-    const result = await run(`
-      const results = await Promise.all([
+    const ready = Promise.withResolvers<void>();
+    let started = 0;
+    const parallel: ToolNamespace = {
+      linear: {
+        create_issue: async (args) => {
+          if (++started === 3) ready.resolve();
+          await ready.promise;
+          return ok({ title: args?.title });
+        },
+      },
+    };
+    const result = await runInSandbox(
+      `const results = await Promise.all([
         tools.linear.create_issue({ title: "a" }),
         tools.linear.create_issue({ title: "b" }),
         tools.linear.create_issue({ title: "c" }),
       ]);
-      return results.map((item) => item.data.title);
-    `);
+      return results.map((item) => item.data.title);`,
+      parallel,
+      limits,
+    );
     expect(result.data?.result).toEqual(["a", "b", "c"]);
-    expect(performance.now() - startedAt).toBeLessThan(60);
   });
 
   test("passes tool errors through as data", async () => {
@@ -127,12 +137,15 @@ describe("runInSandbox", () => {
     expect(result.error?.message).toContain("processamento");
   });
 
-  test("hits the memory limit on a huge allocation", async () => {
-    const result = await run("const chunks = []; while (true) chunks.push(new Array(1e5).fill(Math.random()));", {
-      cpuMs: 5_000,
-    });
+  test("enforces the memory limit across allocations", async () => {
+    const memoryBytes = 16 * 1024 * 1024;
+    const allocate =
+      "const chunks = Array.from({ length: 5 }, () => new ArrayBuffer(4 * 1024 * 1024)); return chunks.length;";
+    expect((await run(allocate)).data?.result).toBe(5);
+    const result = await run(allocate, { memoryBytes });
     expect(result.error?.code).toBe("EXECUTE_FAILED");
-    expect(result.error?.message).toContain("memória");
+    expect(result.error?.message).toBe(SANDBOX_MESSAGES.memory({ ...limits, memoryBytes }));
+    expect((await run("return 42;")).data?.result).toBe(42);
   });
 
   test("stops deep recursion at the stack limit", async () => {
