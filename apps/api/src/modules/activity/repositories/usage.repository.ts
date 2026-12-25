@@ -46,10 +46,11 @@ const GROUPS: Record<ActivityUsageGroup, UsageGroupSql> = {
   },
 };
 
-const SORT_COLUMNS: Record<ActivityUsageSort, string> = {
-  calls: "calls",
-  errors: "errors",
-  tokens: "estimatedTokens",
+const SORT_ORDER: Record<ActivityUsageSort, string> = {
+  calls: "calls DESC",
+  errors: "errors * 1.0 / MAX(calls, 1) DESC, errors DESC",
+  tokens: "estimatedTokens DESC",
+  lastUsed: "lastUsedAt DESC",
 };
 
 const isOwn = (userColumn: string) =>
@@ -118,7 +119,7 @@ export const listUsageRows = (
     const page = db.query<UsageRow, typeof params & { limit: number; cursor: number }>(
       `${usageSql(groupBy)} SELECT id, name, image, calls, errors, previous, estimatedTokens, lastUsedAt,
          COUNT(*) OVER () AS total
-       FROM usage ORDER BY ${SORT_COLUMNS[sort]} DESC, calls DESC, id LIMIT $limit OFFSET $cursor`,
+       FROM usage ORDER BY ${SORT_ORDER[sort]}, calls DESC, id LIMIT $limit OFFSET $cursor`,
     );
     const rows = page.all({ ...params, limit, cursor });
     const [counted] = rows.length || !cursor ? rows : page.all({ ...params, limit: 1, cursor: 0 });

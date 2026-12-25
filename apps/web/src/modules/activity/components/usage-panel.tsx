@@ -15,7 +15,7 @@ export function UsagePanel({ filter, onChange }: UsagePanelProps) {
   return (
     <div className="flex flex-col gap-5">
       <UsageFilters filter={allowed} canGroupByMember={canGroupByMember} onChange={onChange} />
-      <UsageList key={allowed.groupBy} filter={allowed} />
+      <UsageList key={allowed.groupBy} filter={allowed} onSort={(sort) => onChange({ sort })} />
     </div>
   );
 }

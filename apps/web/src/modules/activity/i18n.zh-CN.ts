@@ -58,6 +58,7 @@ export const activityMessages: MessagesShape<typeof ptBR> = {
       calls: "调用最多",
       errors: "错误最多",
       tokens: "Token 最多",
+      lastUsed: "最近使用",
     },
     search: {
       agent: "搜索智能体",

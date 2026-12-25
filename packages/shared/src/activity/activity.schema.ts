@@ -16,7 +16,7 @@ export const activityCallsSchema = paginationSchema.extend({
 
 export const ACTIVITY_USAGE_GROUPS = ["agent", "member"] as const;
 
-export const ACTIVITY_USAGE_SORTS = ["calls", "errors", "tokens"] as const;
+export const ACTIVITY_USAGE_SORTS = ["calls", "errors", "tokens", "lastUsed"] as const;
 
 export const activityUsageSchema = paginationSchema.extend({
   days: activityRangeSchema.shape.days,

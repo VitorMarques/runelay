@@ -58,6 +58,7 @@ export const activityMessages: MessagesShape<typeof ptBR> = {
       calls: "Most calls",
       errors: "Most errors",
       tokens: "Most tokens",
+      lastUsed: "Most recent",
     },
     search: {
       agent: "Search agent",

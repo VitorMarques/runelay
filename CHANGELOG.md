@@ -24,6 +24,7 @@
 - Estimated tokens count the text runelay sent back to the agent, starting with this version. They do not include the conversation with the model.
 - When none of a row's calls are visible to you and the activity is not yours, its tokens show a dash. When only some calls are visible, the estimate still covers all of them, including private ones.
 - Issuing an agent key again keeps that agent's usage in one row.
+- The columns of the Usage table sort it: calls, error rate, tokens and last use.
 - The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
 - `GET /v1/activity/usage` returns the same numbers in pages.
 

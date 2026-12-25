@@ -55,6 +55,7 @@ export const activityMessages = {
       calls: "Mais chamadas",
       errors: "Mais erros",
       tokens: "Mais tokens",
+      lastUsed: "Mais recentes",
     },
     search: {
       agent: "Buscar agente",

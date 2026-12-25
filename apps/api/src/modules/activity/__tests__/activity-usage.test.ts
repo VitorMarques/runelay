@@ -130,6 +130,22 @@ describe("usage by agent", () => {
     expect(byTokens.data.items.map((item) => item.id)).toEqual([teammateKey.id, ownerKey.id]);
   });
 
+  test("sorts errors by rate, then by count, and sorts by last use", async () => {
+    const account = await signUp("Usage Order");
+    const { organizationId, userId } = account;
+    const busy = await createApiKey(account, "Busy");
+    const broken = await createApiKey(account, "Broken");
+    const failing = await createApiKey(account, "Failing");
+    seed(organizationId, { keyId: busy.id, userId, daysAgo: 1, times: 7 });
+    seed(organizationId, { keyId: busy.id, userId, daysAgo: 1, ok: false, times: 3 });
+    seed(organizationId, { keyId: broken.id, userId, daysAgo: 2, ok: false });
+    seed(organizationId, { keyId: failing.id, userId, daysAgo: 3, ok: false, times: 2 });
+    const idsBy = async (sort: string) =>
+      (await usageOf(account, `?days=7&sort=${sort}`)).data.items.map((item) => item.id);
+    expect(await idsBy("errors")).toEqual([failing.id, broken.id, busy.id]);
+    expect(await idsBy("lastUsed")).toEqual([busy.id, broken.id, failing.id]);
+  });
+
   test("pages without repeating rows", async () => {
     const first = await usageOf(owner, "?days=7&limit=3");
     expect(first.data.items).toHaveLength(3);
