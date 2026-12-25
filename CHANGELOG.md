@@ -44,6 +44,7 @@
 
 - A root memory folder can be restricted to some roles, from the folder dialog or with `PATCH /v1/memory-folders/:id/access`. People without one of those roles, and their agents, no longer see the folder, its subfolders, its memories or their activity. Owner and Admin always see everything.
 - Moving a team memory between folders with different access follows the access it changes: hiding it from a role requires permission to delete memories, and showing it to more roles requires managing roles, from the panel. A bulk move is applied in full or not at all.
+- `POST /v1/memories/import` and `POST /v1/skills/import` keep a new private item private to the person who imports it, and memories keep their folder. An import with a private item and no identified owner, or with a new memory in a folder that does not exist or that you cannot see, is refused in full. A private item never overwrites a shared one with the same slug: it is listed in `skipped`.
 
 ## v1.3.9
 

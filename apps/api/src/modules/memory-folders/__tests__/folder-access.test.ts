@@ -281,6 +281,34 @@ describe("writes", () => {
     expect((await read(as(owner), "open-note")).data.folderId).toBe(open.id);
   });
 
+  test("an import files new items only into folders the importer sees", async () => {
+    const importInto = (auth: Auth, slug: string, folderId: string, visibility = "private") =>
+      send<ImportResultView>(auth, "/v1/memories/import", "POST", {
+        memories: [{ slug, name: slug, type: "project", body: "x", folderId, visibility }],
+      });
+    for (const folderId of [vault.id, vaultChild.id]) {
+      for (const visibility of ["private", "shared"]) {
+        const refused = await importInto(as(member), "import-sneak", folderId, visibility);
+        expect(refused).toMatchObject({ status: 404, error: { code: "MEMORY_FOLDER_NOT_FOUND" } });
+      }
+    }
+    expect((await read(as(owner), "import-sneak")).status).toBe(404);
+    expect((await importInto(as(viewer), "import-viewer", open.id)).status).toBe(403);
+    expect((await importInto(as(insider), "import-insider", vaultChild.id)).data.written).toBe(1);
+    expect((await read(as(insider), "import-insider")).data).toMatchObject({
+      folderId: vaultChild.id,
+      visibility: "private",
+    });
+    expect((await read(as(owner), "import-insider")).status).toBe(404);
+    expect((await importInto(as(admin), "import-admin", vault.id, "shared")).data.written).toBe(1);
+    expect((await read(as(insider), "import-admin")).data.folderId).toBe(vault.id);
+    expect((await read(as(member), "import-admin")).status).toBe(404);
+    for (const slug of ["import-insider", "import-admin"]) {
+      const account = slug === "import-admin" ? admin : insider;
+      expect((await send(as(account), `/v1/memories/${slug}`, "DELETE")).status).toBe(200);
+    }
+  });
+
   test("a private memory stays with its owner and is not shared into a folder they cannot see", async () => {
     const shelf = await makeFolder("Shelf");
     await makeMemory("my-own", { folderId: shelf.id, visibility: "private" }, as(member));
