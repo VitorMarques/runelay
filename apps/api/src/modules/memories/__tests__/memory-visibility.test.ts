@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import type { ImportResultView, MemoryListItemView, MemoryView, Page } from "@runelay/shared";
+import type { ImportResultView, MemoryFolderView, MemoryListItemView, MemoryView, Page } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { MEMORY_PIN_FORBIDDEN_MESSAGE } from "@/modules/memories/constants/memory.constants";
-import { importMemories } from "@/modules/memories/services/memory.service";
+import { importMemories, importMemoryItems } from "@/modules/memories/services/memory.service";
 import { withQueryFault } from "../../../../test/db-fault-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { joinTeam } from "../../../../test/team-helpers";
@@ -57,6 +57,17 @@ describe("private memories", () => {
     expect(kept.data.body).toBe("notes about owner-secret");
   });
 
+  test("a gateway import never reads or changes another member's private memory", () => {
+    const { organizationId } = owner;
+    const item = { slug: "owner-secret", body: "notes about owner-secret" };
+    const refused = importMemoryItems(organizationId, [item], teammate.userId);
+    expect(refused.items).toEqual([
+      { slug: "owner-secret", status: "failed", error: 'Já existe uma memória "owner-secret".' },
+    ]);
+    expect(importMemoryItems(organizationId, [item], null).items).toEqual(refused.items);
+    expect(importMemoryItems(organizationId, [item], owner.userId)).toMatchObject({ skipped: 1, failed: 0 });
+  });
+
   test("filter by visibility", async () => {
     expect(await slugs({ cookie: owner.cookie }, "?visibility=private")).toEqual(["owner-secret"]);
     expect(await slugs({ cookie: owner.cookie }, "?visibility=shared")).toEqual(["team-notes"]);
@@ -103,6 +114,102 @@ describe("private memories", () => {
       json: { memories: [{ slug: "owner-secret", name: "Mine", type: "project", body: "updated by owner" }] },
     });
     expect((await body<ImportResultView>(own)).data).toMatchObject({ written: 1, skipped: [] });
+  });
+});
+
+describe("private memory import", () => {
+  const item = (slug: string, extra: Record<string, unknown> = {}) => ({
+    slug,
+    name: slug,
+    type: "project",
+    body: `notes about ${slug}`,
+    ...extra,
+  });
+  const send = (auth: Auth, ...memories: Record<string, unknown>[]) =>
+    call("/v1/memories/import", { method: "POST", ...auth, json: { memories } });
+  const read = async (auth: Auth, slug: string) =>
+    (await body<MemoryView>(await call(`/v1/memories/${slug}`, auth))).data;
+  const createFolder = async (account: TestAccount, name: string) => {
+    const response = await call("/v1/memory-folders", {
+      method: "POST",
+      cookie: account.cookie,
+      json: { name, color: "blue" },
+    });
+    return (await body<MemoryFolderView>(response)).data.id;
+  };
+
+  test("keeps the importer as owner and the folder, and survives a second import", async () => {
+    const folderId = await createFolder(owner, "Imported");
+    const otherId = await createFolder(owner, "Other");
+    const session = { cookie: teammate.cookie };
+    const sent = item("import-private", { visibility: "private", folderId });
+    expect((await body<ImportResultView>(await send({ bearer: teammateKey }, sent))).data.written).toBe(1);
+    expect(await read(session, "import-private")).toMatchObject({ visibility: "private", folderId });
+    for (const auth of [{ cookie: owner.cookie }, { bearer: ownerKey }, { bearer: legacyKey }]) {
+      expect((await call("/v1/memories/import-private", auth)).status).toBe(404);
+      expect(await slugs(auth)).not.toContain("import-private");
+    }
+    expect((await body<ImportResultView>(await send(session, sent))).data.unchanged).toEqual(["import-private"]);
+    const changed = item("import-private", { body: "changed", visibility: "shared", folderId: otherId });
+    expect((await body<ImportResultView>(await send(session, changed))).data.written).toBe(1);
+    expect(await read(session, "import-private")).toMatchObject({ body: "changed", visibility: "private", folderId });
+    const conflict = await send({ cookie: owner.cookie }, item("import-private", { visibility: "private" }));
+    expect((await body<ImportResultView>(conflict)).data.skipped).toEqual(["import-private"]);
+  });
+
+  test("never writes private content into a shared memory, even within one request", async () => {
+    const session = { cookie: owner.cookie };
+    expect((await send(session, item("import-shared"))).status).toBe(200);
+    const response = await send(
+      session,
+      item("import-shared", { body: "secret", visibility: "private" }),
+      item("import-twice"),
+      item("import-twice", { body: "secret", visibility: "private" }),
+    );
+    expect((await body<ImportResultView>(response)).data).toMatchObject({
+      written: 1,
+      skipped: ["import-shared", "import-twice"],
+    });
+    for (const slug of ["import-shared", "import-twice"]) {
+      const stored = await read({ cookie: teammate.cookie }, slug);
+      expect(stored).toMatchObject({ body: `notes about ${slug}`, visibility: "shared" });
+    }
+  });
+
+  test("a private item without an identified owner refuses the whole import", async () => {
+    const plain = { name: "x", description: "", type: "project" as const, body: "x", pinned: false };
+    const memories = [
+      { ...plain, slug: "ownerless-shared" },
+      { ...plain, slug: "ownerless-private", visibility: "private" as const },
+    ];
+    expect(importMemories(owner.organizationId, { memories }).error?.code).toBe("FORBIDDEN");
+    expect(await slugs({ cookie: owner.cookie })).not.toContain("ownerless-shared");
+    expect(await slugs({ cookie: owner.cookie })).not.toContain("ownerless-private");
+    expect((await send({ bearer: legacyKey }, item("legacy-private", { visibility: "private" }))).status).toBe(403);
+  });
+
+  test("an unknown folder or one from another organization refuses new items only", async () => {
+    const outsider = await signUp("Import Outsider");
+    const session = { cookie: owner.cookie };
+    for (const folderId of ["missing-folder", await createFolder(outsider, "Foreign")]) {
+      const refused = await send(session, item("folder-valid"), item("folder-invalid", { folderId }));
+      expect(refused.status).toBe(404);
+      expect((await body(refused)).error?.code).toBe("MEMORY_FOLDER_NOT_FOUND");
+      expect(await slugs(session)).not.toContain("folder-valid");
+      const update = await send(session, item("team-notes", { body: `updated ${folderId}`, folderId }));
+      expect((await body<ImportResultView>(update)).data.written).toBe(1);
+      expect((await read(session, "team-notes")).folderId).toBeNull();
+    }
+    const failed = withQueryFault(
+      (sql) => sql.includes("json_each(?1) i"),
+      () =>
+        importMemories(owner.organizationId, {
+          memories: [
+            { slug: "fault", name: "x", description: "", type: "project", body: "x", pinned: false, folderId: "x" },
+          ],
+        }),
+    );
+    expect(failed.error?.code).toBe("STORAGE_FAILED");
   });
 });
 

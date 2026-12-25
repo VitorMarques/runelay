@@ -5,6 +5,7 @@ import { ensurePersonalOrganization } from "@/modules/auth/repositories/membersh
 import { scopesFor } from "@/modules/google/utils/google-scopes";
 import { STDIO_FORBIDDEN_MESSAGE } from "@/modules/sources/constants/source-policy.constants";
 import { findSource, updateOAuth, upsertSource } from "@/modules/sources/repositories/source.repository";
+import { createAccount } from "../../../../../test/account-helpers";
 import { setActiveOrganization } from "../../../../../test/auth-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../../test/helpers";
 import {
@@ -118,7 +119,7 @@ describe("create and read", () => {
   });
 
   test("summary of an empty organization is zero", async () => {
-    const other = await signUp("Empty");
+    const other = await createAccount("Empty");
     const { data } = await body<SourcesSummaryView>(await call("/v1/sources/summary", { cookie: other.cookie }));
     expect(data).toEqual({ total: 0, tools: 0, attention: 0 });
   });

@@ -6,7 +6,13 @@ import { clientServerSchema, jsonClientConfigSchema, tomlClientConfigSchema } fr
 import { expandEnv } from "./expand-env";
 import type { ClientServer, EnvMap } from "./importer.types";
 
-const IGNORED = /runelay|executor/i;
+const RUNELAY = /runelay|runeley/i;
+const EXECUTOR_NAME = /^[^a-z0-9]*executor[^a-z0-9]*$/i;
+
+const isGateway = (name: string, url = "") =>
+  RUNELAY.test(`${name} ${url}`) ||
+  EXECUTOR_NAME.test(name) ||
+  Boolean(URL.parse(url)?.hostname.split(".").includes("executor"));
 
 const expandMap = (map: Record<string, string> | undefined, env: EnvMap) =>
   Object.fromEntries(Object.entries(map ?? {}).map(([key, value]) => [key, expandEnv(value, env)]));
@@ -38,7 +44,7 @@ export const sourcesFromServers = (servers: Record<string, unknown>, env: EnvMap
   Object.entries(servers).flatMap(([name, raw]) => {
     const server = clientServerSchema.safeParse(raw);
     if (!server.success || server.data.enabled === false) return [];
-    if (IGNORED.test(`${name} ${server.data.url ?? server.data.httpUrl ?? ""}`)) return [];
+    if (isGateway(name, server.data.url ?? server.data.httpUrl)) return [];
     const input = createSourceSchema.safeParse(toSourceInput(name, server.data, env));
     return input.success ? [input.data] : [];
   });

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { parseEnv } from "node:util";
 import { serverEnvSchema } from "@/config/env.schema";
 
 const base = { RUNELAY_SECRET: "x".repeat(32) };
@@ -49,4 +50,20 @@ test("telemetry is on by default and turns off through RUNELAY_TELEMETRY or DO_N
   expect(serverEnvSchema.parse({ ...base, DO_NOT_TRACK: "0" }).DO_NOT_TRACK).toBe(false);
   const custom = serverEnvSchema.parse({ ...base, RUNELAY_TELEMETRY_URL: "http://localhost:9000/ping" });
   expect(custom.RUNELAY_TELEMETRY_URL).toBe("http://localhost:9000/ping");
+});
+
+test("the env template is valid once the required secret is filled", async () => {
+  const template = parseEnv(await Bun.file(new URL("../../../../../.env.example", import.meta.url)).text());
+  const env = serverEnvSchema.parse({ ...template, ...base });
+  expect(env.RUNELAY_SETUP_TOKEN).toBeUndefined();
+  expect(env.RUNELAY_UPDATER_TOKEN).toBeUndefined();
+  expect(env.ALLOW_SIGNUP).toBe(false);
+  expect(serverEnvSchema.safeParse(template).success).toBe(false);
+});
+
+test("blank or short tokens stay invalid", () => {
+  for (const token of ["", "short"]) {
+    expect(serverEnvSchema.safeParse({ ...base, RUNELAY_SETUP_TOKEN: token }).success).toBe(false);
+    expect(serverEnvSchema.safeParse({ ...base, RUNELAY_UPDATER_TOKEN: token }).success).toBe(false);
+  }
 });

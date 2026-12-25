@@ -5,6 +5,7 @@ import { db } from "@/db/connection";
 import { PINNED_TRUNCATED } from "@/modules/context/constants/context.constants";
 import { GATEWAY_INSTRUCTIONS_MAX_CHARS } from "@/modules/gateway/constants/gateway.constants";
 import { runCode } from "@/modules/gateway/services/execute.service";
+import { upsertSource } from "@/modules/sources/repositories/source.repository";
 import {
   connectGateway,
   OPENAPI_BULK_COUNT,
@@ -14,6 +15,7 @@ import {
   textOf,
 } from "../../../../test/gateway-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
+import { closedUrl, INLINE_SPEC } from "../../../../test/sources-helpers";
 import { joinTeam } from "../../../../test/team-helpers";
 
 const mcpUpstream = startMcpUpstream();
@@ -108,6 +110,7 @@ describe("gateway route", () => {
     expect(writer?.description).toContain("- remote: connected account, 8 tools");
     expect(tool?.description).toContain("- runelay: ");
     expect(tool?.description).toContain("- codemode: ");
+    expect(tool?.description).toContain("account status and tool counts are the last known");
     expect(tool?.description).toContain("- remote: connected account, 8 tools");
     expect(tool?.description).toContain("- shop: connected account");
     expect(tool?.description).toContain("declare const runelay: {");
@@ -325,6 +328,26 @@ describe("execute", () => {
     expect(memory).toHaveLength(3);
   });
 
+  test("codemode.search reports unreadable credentials, tolerates network failures and keeps unrelated code running", async () => {
+    const { organizationId, userId } = await signUp("Unreadable search");
+    const caller = { organizationId, apiKeyId: null, viewerId: userId };
+    const config = { kind: "openapi", spec: INLINE_SPEC, baseUrl: null, headers: {}, query: {} } as const;
+    const search = `return await codemode.search({ query: "healthy ping" });`;
+    upsertSource(organizationId, { name: "healthy", config });
+    upsertSource(organizationId, { name: "down", config: { kind: "mcp", url: closedUrl(), headers: {} } });
+    const partial = await runCode(caller, search);
+    expect(partial.data?.result).toMatchObject({ data: [{ path: "healthy.ping" }], error: null });
+
+    upsertSource(organizationId, { name: "broken", config });
+    db.query("UPDATE sources SET config = 'unreadable' WHERE organization_id = ? AND name = 'broken'").run(
+      organizationId,
+    );
+    const result = await runCode(caller, search);
+    expect(result.data?.result).toMatchObject({ data: null, error: { code: "STORAGE_FAILED" } });
+    const unrelated = await runCode(caller, `return await codemode.describe({ path: "healthy.ping" });`);
+    expect(unrelated.data?.result).toMatchObject({ error: null });
+  });
+
   test("codemode.describe returns TypeScript for connector tools and built-ins", async () => {
     const tool = (await execute(`return (await codemode.describe({ path: "shop.getItem" })).data.types;`)) as string;
     expect(tool).toContain("type Result<T = unknown>");
@@ -479,6 +502,39 @@ describe("instructions", () => {
     expect(instructions).toContain("- Golden rule number 0 (golden-0)");
     expect(instructions).not.toContain("ddd");
     expect(instructions.endsWith(PINNED_TRUNCATED)).toBe(true);
+    await client.close();
+  });
+
+  test("agents get capped instructions and can list every rule the brief shortened", async () => {
+    const pinnedOwner = await signUp("Gateway Pinned");
+    const post = (path: string, json: unknown) => call(path, { method: "POST", cookie: pinnedOwner.cookie, json });
+    await post("/v1/memory-folders", { name: "Operação 🚀", color: "blue" });
+    const slugs = Array.from({ length: 40 }, (_, index) => `rule-${String(index).padStart(2, "0")}`);
+    const description = "👩‍💻 ação ".repeat(25).trim();
+    await post("/v1/memories/import", {
+      memories: slugs.map((slug) => ({
+        slug,
+        name: `Regra 🚀 ${slug}`,
+        description,
+        type: "feedback",
+        body: "x",
+        pinned: true,
+      })),
+    });
+    const client = await connectGateway((await createApiKey(pinnedOwner, "pinned")).key);
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions.length).toBeLessThanOrEqual(GATEWAY_INSTRUCTIONS_MAX_CHARS);
+    expect(instructions.isWellFormed()).toBe(true);
+    const listed = [...instructions.matchAll(/\((rule-\d+)\)/g)].map(([, slug]) => slug ?? "");
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed).toEqual(slugs.slice(0, listed.length));
+    expect(instructions).toContain(PINNED_TRUNCATED);
+    expect(instructions).toContain("Operação 🚀 (0).");
+    const code = `const { data } = await runelay.list_memories({ pinned: true });
+      const last = await runelay.read_memory({ slug: "rule-39" });
+      return { total: data.total, description: last.data.description };`;
+    const result = await client.callTool({ name: "execute", arguments: { code } });
+    expect(JSON.parse(textOf(result)).result).toEqual({ total: 40, description });
     await client.close();
   });
 });

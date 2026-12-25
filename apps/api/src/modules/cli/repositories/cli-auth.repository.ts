@@ -69,8 +69,8 @@ export const findCliAuthStatus = (pollTokenHash: string): Result<CliAuthStatus> 
     () =>
       db
         .query<{ status: CliAuthStatus }, [string]>(
-          `SELECT CASE WHEN status = 'pending' AND expires_at > ${SQL_NOW} THEN 'pending'
-             WHEN status = 'approved' THEN 'approved' ELSE 'expired' END AS status
+          `SELECT CASE WHEN status IN ('pending', 'approved') AND expires_at > ${SQL_NOW} THEN status
+             ELSE 'expired' END AS status
            FROM cli_auth_requests WHERE poll_token_hash = ?`,
         )
         .get(pollTokenHash),
@@ -89,7 +89,8 @@ export const consumeApprovedCliAuth = (pollTokenHash: string): Result<ConsumedCl
             .query<ConsumedCliAuthRow, [string]>(
               `SELECT r.api_key AS sealedKey, r.code, r.organization_id AS organizationId, o.name AS organizationName
              FROM cli_auth_requests r JOIN organization o ON o.id = r.organization_id
-             WHERE r.poll_token_hash = ? AND r.status = 'approved' AND r.api_key IS NOT NULL`,
+             WHERE r.poll_token_hash = ? AND r.status = 'approved' AND r.api_key IS NOT NULL
+               AND r.expires_at > ${SQL_NOW}`,
             )
             .get(pollTokenHash);
           if (!row) return null;

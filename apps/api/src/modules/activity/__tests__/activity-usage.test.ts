@@ -7,6 +7,7 @@ import { recordToolCall } from "@/modules/activity/repositories/activity.reposit
 import { listUsageRows, recordAgentOutput } from "@/modules/activity/repositories/usage.repository";
 import { deleteOrganizationRows } from "@/modules/auth/repositories/membership.repository";
 import { updateSourceOwner, upsertSource } from "@/modules/sources/repositories/source.repository";
+import { createAccount } from "../../../../test/account-helpers";
 import { withQueryFault, withQueryFaultAsync } from "../../../../test/db-fault-helpers";
 import { connectGateway, textOf } from "../../../../test/gateway-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
@@ -131,7 +132,7 @@ describe("usage by agent", () => {
   });
 
   test("sorts errors by rate, then by count, and sorts by last use", async () => {
-    const account = await signUp("Usage Order");
+    const account = await createAccount("Usage Order");
     const { organizationId, userId } = account;
     const busy = await createApiKey(account, "Busy");
     const broken = await createApiKey(account, "Broken");
@@ -181,7 +182,7 @@ describe("usage by agent", () => {
   });
 
   test("an agent with output and no calls still appears", async () => {
-    const account = await signUp("Usage Output Only");
+    const account = await createAccount("Usage Output Only");
     const key = await createApiKey(account, "Quiet");
     recordAgentOutput({ organizationId: account.organizationId, apiKeyId: key.id, userId: account.userId, chars: 0 });
     const { data } = await usageOf(account);
@@ -265,7 +266,7 @@ describe("agent output", () => {
     ["legacy mode", false, "list_connections", {}],
   ])("records one response per tool call in %s", async (_, codeMode, name, args) => {
     env.RUNELAY_ENABLE_EXECUTE = codeMode;
-    const account = await signUp("Usage Gateway");
+    const account = await createAccount("Usage Gateway");
     const key = await createApiKey(account, "gateway");
     const gateway = await connectGateway(key.key);
     await gateway.listTools();
@@ -280,7 +281,7 @@ describe("agent output", () => {
 
   test("records a failed tool call and the user behind the calls", async () => {
     env.RUNELAY_ENABLE_EXECUTE = false;
-    const account = await signUp("Usage Failure");
+    const account = await createAccount("Usage Failure");
     const key = await createApiKey(account, "gateway");
     const gateway = await connectGateway(key.key);
     const result = await gateway.callTool({ name: "read_memory", arguments: { slug: "missing" } });
@@ -298,7 +299,7 @@ describe("agent output", () => {
 
   test("a failure to record does not fail the call", async () => {
     env.RUNELAY_ENABLE_EXECUTE = false;
-    const account = await signUp("Usage Fault");
+    const account = await createAccount("Usage Fault");
     const gateway = await connectGateway((await createApiKey(account, "gateway")).key);
     const result = await withQueryFaultAsync(
       (sql) => sql.startsWith("INSERT INTO agent_output_usage"),
@@ -310,7 +311,7 @@ describe("agent output", () => {
   });
 
   test("is deleted with the organization", async () => {
-    const account = await signUp("Usage Deleted");
+    const account = await createAccount("Usage Deleted");
     recordAgentOutput({ organizationId: account.organizationId, apiKeyId: null, userId: null, chars: 10 });
     expect(outputOf(account.organizationId)).toHaveLength(1);
     expect(deleteOrganizationRows(account.organizationId).error).toBeNull();
@@ -319,7 +320,7 @@ describe("agent output", () => {
 });
 
 test("the migration fills the caller from the key owner", async () => {
-  const account = await signUp("Usage Backfill");
+  const account = await createAccount("Usage Backfill");
   const key = await createApiKey(account, "legacy");
   seed(account.organizationId, { keyId: key.id });
   seed(account.organizationId, { keyId: "gone" });

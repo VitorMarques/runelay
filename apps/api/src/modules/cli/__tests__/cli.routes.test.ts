@@ -3,8 +3,13 @@ import type { ApiKeyView, CliAuthPollView, CliAuthRequestView, CliAuthStartView,
 import { db } from "@/db/connection";
 import * as apiKeyService from "@/modules/api-keys/services/api-key.service";
 import { CLI_KEY_TTL_SECONDS } from "@/modules/cli/constants/cli-auth.constants";
-import { findCliStatus } from "@/modules/cli/repositories/cli-auth.repository";
+import {
+  consumeApprovedCliAuth,
+  findCliAuthStatus,
+  findCliStatus,
+} from "@/modules/cli/repositories/cli-auth.repository";
 import { approveCliAuth, findCliAuthRequest, pollCliAuth, startCliAuth } from "@/modules/cli/services/cli-auth.service";
+import { SQL_NOW } from "@/shared/constants/sql.constants";
 import * as crypto from "@/shared/crypto";
 import { withQueryFault, withQueryFaultAsync } from "../../../../test/db-fault-helpers";
 import { body, call, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
@@ -35,6 +40,22 @@ const rowOf = (code: string) =>
       "SELECT status, organization_id, api_key FROM cli_auth_requests WHERE code = ?",
     )
     .get(code);
+
+const EXPIRES_AT = "2030-01-01T00:00:00.000Z";
+
+const expireAt = (code: string, expiresAt: string) =>
+  db.query("UPDATE cli_auth_requests SET expires_at = ? WHERE code = ?").run(expiresAt, code);
+
+const atSqlTime = <T>(now: string, run: () => T): T => {
+  const original = db.query.bind(db);
+  const spy = spyOn(db, "query").mockImplementation(((sql: string) =>
+    original(sql.replaceAll(SQL_NOW, `'${now}'`))) as typeof db.query);
+  try {
+    return run();
+  } finally {
+    spy.mockRestore();
+  }
+};
 
 beforeAll(async () => {
   restoreProxy = withEnv("RUNELAY_TRUSTED_PROXY", 1);
@@ -220,6 +241,39 @@ describe("approve and poll", () => {
     db.query("UPDATE cli_auth_requests SET expires_at = '2000-01-01T00:00:00.000Z' WHERE code = ?").run(data.code);
     expect((await approve(data.code)).status).toBe(404);
     expect((await poll(data.pollToken)).data.status).toBe("expired");
+  });
+
+  test("an approved request polls as expired after its deadline and keeps the issued key", async () => {
+    const { data } = await start("late-poll");
+    expect((await approve(data.code)).status).toBe(200);
+    expireAt(data.code, "2000-01-01T00:00:00.000Z");
+    const response = await call(`/v1/cli/auth/${data.pollToken}`);
+    expect(response.status).toBe(200);
+    expect((await body<CliAuthPollView>(response)).data).toEqual({
+      status: "expired",
+      apiKey: null,
+      organizationName: null,
+    });
+    expect(rowOf(data.code)?.status).toBe("approved");
+    const keys = db
+      .query<{ id: string }, [string, string]>("SELECT id FROM apikey WHERE referenceId = ? AND name = ?")
+      .all(account.organizationId, "CLI late-poll");
+    expect(keys).toHaveLength(1);
+  });
+
+  test.each([
+    ["one millisecond before", "2029-12-31T23:59:59.999Z", true],
+    ["exactly at", EXPIRES_AT, false],
+    ["one millisecond after", "2030-01-01T00:00:00.001Z", false],
+  ])("an approved request %s the deadline", async (_label, now, available) => {
+    const { data } = await start();
+    await approve(data.code);
+    expireAt(data.code, EXPIRES_AT);
+    const tokenHash = crypto.hashToken(data.pollToken);
+    expect(atSqlTime(now, () => findCliAuthStatus(tokenHash)).data).toBe(available ? "approved" : "expired");
+    expect(atSqlTime(now, () => consumeApprovedCliAuth(tokenHash)).data !== null).toBe(available);
+    expect(rowOf(data.code)?.status).toBe(available ? "consumed" : "approved");
+    expect(atSqlTime(now, () => consumeApprovedCliAuth(tokenHash)).data).toBeNull();
   });
 
   test("approve validates the code shape and requires a session", async () => {
