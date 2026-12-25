@@ -1,7 +1,13 @@
 import { attemptSync, DEFAULT_ROLE, ok, type Result } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { BUILT_IN_ROLE_NAMES, UNRESTRICTED_ROLES } from "@/modules/organizations/constants/role.constants";
-import type { MemberAccessRow, NewRole, RoleFields, RoleRow } from "@/modules/organizations/types/role.types";
+import type {
+  CountedRoleRow,
+  MemberAccessRow,
+  NewRole,
+  RoleFields,
+  RoleRow,
+} from "@/modules/organizations/types/role.types";
 import { SQL_NOW } from "@/shared/constants/sql.constants";
 
 const ROLE_COLUMNS = "id, name, icon, color, permissions";
@@ -47,6 +53,19 @@ export const findRoleRow = (organizationId: string, id: string): Result<RoleRow 
   );
   return row.error ? row : ok(row.data);
 };
+
+export const findCountedRoleRow = (organizationId: string, id: string): Result<CountedRoleRow | null> =>
+  attemptSync(
+    () =>
+      db
+        .query<CountedRoleRow, [string, string]>(
+          `SELECT ${ROLE_COLUMNS},
+             (SELECT COUNT(*) FROM member m WHERE m.organizationId = r.organization_id AND m.role = r.id) AS memberCount
+           FROM organization_roles r WHERE r.organization_id = ? AND r.id = ?`,
+        )
+        .get(organizationId, id),
+    "STORAGE_FAILED",
+  );
 
 export const roleNameTaken = (organizationId: string, name: string, exceptId: string | null): Result<boolean> => {
   const row = attemptSync(
