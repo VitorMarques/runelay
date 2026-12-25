@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { BulkUpdateView, SourcesSummaryView, SourceView } from "@runelay/shared";
+import type { BulkUpdateView, MemoryFolderView, SourcesSummaryView, SourceView } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { withQueryFaultAsync } from "../../../../test/db-fault-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
@@ -299,5 +299,100 @@ describe("bulk context", () => {
     const refused = await call("/v1/memories/teammate-notes", { method: "DELETE", ...as(owner) });
     expect(refused.status).toBe(404);
     expect(linkCount("slug", "teammate-notes")).toBe(1);
+  });
+});
+
+describe("large bulk context", () => {
+  const names = Array.from({ length: 10 }, (_, index) => `large_${index}`);
+  const memories = Array.from({ length: 4 }, (_, index) => `large-memory-${index}`);
+  const skills = ["large-skill-0", "large-skill-1"];
+
+  const linksOf = () =>
+    db
+      .query<{ source: string; kind: string; slug: string }, [string]>(
+        `SELECT source_name AS source, kind, slug FROM source_context
+         WHERE organization_id = ? AND source_name LIKE 'large_%' ORDER BY source_name, kind, slug`,
+      )
+      .all(owner.organizationId);
+
+  const expected = names.flatMap((source) => [
+    ...memories.map((slug) => ({ source, kind: "memory", slug })),
+    ...skills.map((slug) => ({ source, kind: "skill", slug })),
+  ]);
+
+  beforeAll(async () => {
+    for (const name of names) expect((await createSource(as(owner), name)).status).toBe(201);
+    expect((await createSource(as(owner), "large_secret", { visibility: "private" })).status).toBe(201);
+    for (const slug of memories) expect((await createMemory(owner, slug)).status).toBe(201);
+    for (const slug of skills) expect((await createSkill(owner, slug)).status).toBe(201);
+    expect((await createMemory(owner, "large-private", "private")).status).toBe(201);
+    expect((await createMemory(owner, "large-restricted")).status).toBe(201);
+    const folder = await call("/v1/memory-folders", {
+      method: "POST",
+      ...as(owner),
+      json: { name: "Large vault", color: "red" },
+    });
+    const { id: folderId } = (await body<MemoryFolderView>(folder)).data;
+    const moved = await call("/v1/memories/large-restricted", { method: "PATCH", ...as(owner), json: { folderId } });
+    expect(moved.status).toBe(200);
+    const restricted = await call(`/v1/memory-folders/${folderId}/access`, {
+      method: "PATCH",
+      ...as(owner),
+      json: { roleIds: ["viewer"] },
+    });
+    expect(restricted.status).toBe(200);
+  });
+
+  test("a failure midway leaves no partial links", async () => {
+    db.run(`CREATE TEMP TRIGGER large_fault BEFORE INSERT ON main.source_context
+      WHEN NEW.kind = 'skill' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`);
+    try {
+      const response = await bulkContext(as(owner), { names, memories, skills });
+      expect((await body(response)).error?.code).toBe("STORAGE_FAILED");
+    } finally {
+      db.run("DROP TRIGGER large_fault");
+    }
+    expect(linksOf()).toEqual([]);
+  });
+
+  test("adds only visible keys, once each, through the bulk insert", async () => {
+    await bulkContext(as(owner), { names: ["large_0"], memories: ["large-memory-0"] });
+    let inserts = 0;
+    const input = {
+      names: [...names, "large_0", "large_secret", "missing"],
+      memories: [...memories, "large-memory-0", "large-private", "large-restricted", "ghost"],
+      skills: [...skills, "large-skill-0", "ghost"],
+    };
+    const response = await withQueryFaultAsync(
+      (sql) => {
+        if (sql.startsWith("INSERT OR IGNORE INTO source_context") && sql.includes("json_each")) inserts += 1;
+        return false;
+      },
+      () => bulkContext(as(teammate), input),
+    );
+    expect((await body<BulkUpdateView>(response)).data).toEqual({ updated: names.length });
+    expect(inserts).toBe(1);
+    expect(linksOf()).toEqual(expected);
+    const again = await bulkContext(as(teammate), input);
+    expect((await body<BulkUpdateView>(again)).data).toEqual({ updated: names.length });
+    expect(linksOf()).toEqual(expected);
+  });
+
+  test("large replace and remove keep private and restricted links", async () => {
+    const hiddenSlugs = ["large-private", "large-restricted"];
+    await bulkContext(as(owner), { names, memories: [...memories, ...hiddenSlugs] });
+    const hidden = names.flatMap((source) => hiddenSlugs.map((slug) => ({ source, kind: "memory", slug })));
+    expect(linksOf()).toHaveLength(expected.length + hidden.length);
+    const replaced = await bulkContext(as(teammate), { names, memories, skills, mode: "replace" });
+    expect((await body<BulkUpdateView>(replaced)).data).toEqual({ updated: names.length });
+    expect(linksOf()).toHaveLength(expected.length + hidden.length);
+    const removed = await bulkContext(as(teammate), {
+      names,
+      memories: [...memories, ...hiddenSlugs],
+      skills,
+      mode: "remove",
+    });
+    expect((await body<BulkUpdateView>(removed)).data).toEqual({ updated: names.length });
+    expect(linksOf()).toEqual(hidden);
   });
 });
