@@ -1,6 +1,7 @@
 import {
   type CreateMemoryFolderInput,
   fail,
+  isBuiltInRole,
   type MemoryFolderView,
   ok,
   type Result,
@@ -35,8 +36,8 @@ import {
 } from "@/modules/memory-folders/repositories/memory-folder.repository";
 import type { MemoryFolderRow } from "@/modules/memory-folders/types/memory-folder.types";
 import { UNRESTRICTED_ROLES } from "@/modules/organizations/constants/role.constants";
+import { countRoleRows } from "@/modules/organizations/repositories/role.repository";
 import { accessOf, ensurePermission, isUnrestricted } from "@/modules/organizations/services/permission.service";
-import { listRoles } from "@/modules/organizations/services/role.service";
 
 export { listFolders as listMemoryFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
 
@@ -155,12 +156,14 @@ export const updateMemoryFolder = (
 };
 
 const ensureAssignableRoles = (organizationId: string, viewerId: string | null, roleIds: string[]): Result<null> => {
-  const roles = listRoles(organizationId);
-  if (roles.error) return roles;
-  const assignable = new Set(
-    roles.data.map(({ id }) => id).filter((id) => !(UNRESTRICTED_ROLES as readonly string[]).includes(id)),
-  );
-  if (roleIds.some((id) => !assignable.has(id))) return fail("INVALID_INPUT", FOLDER_ACCESS_ROLES_MESSAGE);
+  if (roleIds.some((id) => (UNRESTRICTED_ROLES as readonly string[]).includes(id)))
+    return fail("INVALID_INPUT", FOLDER_ACCESS_ROLES_MESSAGE);
+  const customIds = roleIds.filter((id) => !isBuiltInRole(id));
+  if (customIds.length > 0) {
+    const found = countRoleRows(organizationId, customIds);
+    if (found.error) return found;
+    if (found.data !== customIds.length) return fail("INVALID_INPUT", FOLDER_ACCESS_ROLES_MESSAGE);
+  }
   const access = accessOf(organizationId, viewerId);
   if (access.error) return access;
   const keepsAccess = isUnrestricted(access.data) || (access.data.role !== null && roleIds.includes(access.data.role));
