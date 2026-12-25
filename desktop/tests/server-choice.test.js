@@ -6,6 +6,7 @@ import {
   planChoice,
   RECONNECT_DELAYS_MS,
   reconnectDelay,
+  waitForHealth,
 } from "../server-choice.js";
 import { parseServerUrl, URL_ERRORS } from "../server-url.js";
 
@@ -67,4 +68,36 @@ test("reconnect waits with backoff for about fifteen seconds before asking", () 
   expect(RECONNECT_DELAYS_MS.every((delay, index) => index === 0 || delay > RECONNECT_DELAYS_MS[index - 1])).toBe(true);
   expect(reconnectDelay(0)).toBe(1_000);
   expect(reconnectDelay(RECONNECT_DELAYS_MS.length)).toBeNull();
+});
+
+test("the reconnect probe waits for a real health answer and stops when cancelled", async () => {
+  const answers = [new Response("ok", { status: 502 }), new Response("<html>login</html>"), new Response("ok")];
+  let open = 0;
+  let overlap = 0;
+  let requests = 0;
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async () => {
+      open += 1;
+      overlap = Math.max(overlap, open);
+      await Bun.sleep(20);
+      open -= 1;
+      return answers[requests++] ?? new Response("down", { status: 503 });
+    },
+  });
+  const base = `http://127.0.0.1:${server.port}`;
+  try {
+    expect(await waitForHealth(base, new AbortController().signal)).toBe(true);
+    expect(requests).toBe(3);
+    expect(overlap).toBe(1);
+
+    const cancelled = new AbortController();
+    const pending = waitForHealth(base, cancelled.signal);
+    cancelled.abort();
+    expect(await pending).toBe(false);
+    expect(requests).toBe(3);
+  } finally {
+    server.stop(true);
+  }
 });
