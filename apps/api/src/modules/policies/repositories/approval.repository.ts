@@ -76,7 +76,7 @@ const listWhere = (filter: ApprovalListFilter) => {
   const clauses = ["a.organization_id = $organizationId"];
   if (filter.status === "history") clauses.push("a.status <> 'pending'");
   else if (filter.status) clauses.push("a.status = $status");
-  if (filter.onlyOwn) clauses.push("a.requested_by IS $requestedBy");
+  if (filter.onlyOwn) clauses.push("a.requested_by = $requestedBy");
   return clauses.join(" AND ");
 };
 

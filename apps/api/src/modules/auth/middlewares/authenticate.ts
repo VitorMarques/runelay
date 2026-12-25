@@ -1,3 +1,4 @@
+import { ORGANIZATION_HEADER } from "@runelay/shared";
 import { createMiddleware } from "hono/factory";
 import { recordAuditEvent } from "@/modules/api-keys/repositories/audit.repository";
 import { MCP_PATH } from "@/modules/auth/constants/auth.constants";
@@ -22,7 +23,7 @@ export const requireAccount = createMiddleware<AccountEnv>(async (c, next) => {
 export const requireSession = createMiddleware<SessionEnv>(async (c, next) => {
   const session = hasBearer(c.req.raw.headers) ? null : await sessionOf(c.req.raw.headers);
   if (!session) return respondError(c, "SESSION_REQUIRED");
-  const organization = activeOrganizationOf(session.user.id, session.organizationId);
+  const organization = activeOrganizationOf(session.user.id, session.organizationId, c.req.header(ORGANIZATION_HEADER));
   if (organization.error) return respondError(c, organization.error.code);
   const limited = limitPrincipal(c, `user:${session.user.id}`, organization.data);
   if (limited) return limited;
@@ -67,7 +68,7 @@ export const requireOrganization = createMiddleware<AppEnv>(async (c, next) => {
   }
   const session = hasBearer(c.req.raw.headers) ? null : await sessionOf(c.req.raw.headers);
   if (!session) return respondError(c, "UNAUTHORIZED");
-  const organization = activeOrganizationOf(session.user.id, session.organizationId);
+  const organization = activeOrganizationOf(session.user.id, session.organizationId, c.req.header(ORGANIZATION_HEADER));
   if (organization.error) return respondError(c, organization.error.code);
   const limited = limitPrincipal(c, `user:${session.user.id}`, organization.data);
   if (limited) return limited;

@@ -1,9 +1,11 @@
 import { fail, ok, type Result } from "@runelay/shared";
+import { instanceAdminBelongsTo } from "@/modules/auth/repositories/membership.repository";
 import { connectMcpRemote, connectStdio } from "@/modules/connectors/clients/mcp.client";
 import { connectOpenApi } from "@/modules/connectors/clients/openapi.client";
 import { RECONNECT_COOLDOWN_MS } from "@/modules/connectors/constants/connector.constants";
 import type { Connection, Tool } from "@/modules/connectors/types/connector.types";
 import { connectGoogle } from "@/modules/google/clients/google.client";
+import { STDIO_FORBIDDEN_MESSAGE } from "@/modules/sources/constants/source-policy.constants";
 import {
   findSource,
   isSourceHidden,
@@ -19,9 +21,13 @@ const failures = new Map<string, { until: number; result: Result<Connection> }>(
 
 const liveKey = ({ organizationId, name }: SourceKey) => `${organizationId}/${name}`;
 
-const open = (source: Source): Promise<Result<Connection>> => {
+const open = async (source: Source): Promise<Result<Connection>> => {
   if (source.config.kind === "openapi") return connectOpenApi(source, source.config);
-  if (source.config.kind === "stdio") return connectStdio(source, source.config);
+  if (source.config.kind === "stdio") {
+    return instanceAdminBelongsTo(source.organizationId)
+      ? connectStdio(source, source.config)
+      : fail("FORBIDDEN", STDIO_FORBIDDEN_MESSAGE);
+  }
   if (source.config.kind === "google") return connectGoogle(source, source.config);
   return connectMcpRemote(source, source.config);
 };

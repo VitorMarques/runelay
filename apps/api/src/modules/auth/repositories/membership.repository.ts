@@ -8,6 +8,7 @@ import {
 } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { ORGANIZATION_DATA_TABLES, PERSONAL_ORGANIZATION_NAME } from "@/modules/auth/constants/auth.constants";
+import { findInstanceAdminId } from "@/modules/auth/repositories/user.repository";
 import { slugify } from "@/modules/auth/utils/slugify";
 import { SQL_NOW } from "@/shared/constants/sql.constants";
 
@@ -35,6 +36,11 @@ export const findMembershipRole = (userId: string, organizationId: string): Resu
     "STORAGE_FAILED",
   );
   return row.error ? row : ok(row.data?.role ?? null);
+};
+
+export const instanceAdminBelongsTo = (organizationId: string): boolean => {
+  const adminId = findInstanceAdminId();
+  return adminId !== null && Boolean(findMembershipRole(adminId, organizationId).data);
 };
 
 export const slugTaken = (slug: string): Result<boolean> => {
@@ -72,6 +78,22 @@ export const ensurePersonalOrganization = (userId: string): Result<string | null
     }),
     "STORAGE_FAILED",
   );
+
+export const findLandingOrganization = (userId: string): Result<string | null> => {
+  const personal = ensurePersonalOrganization(userId);
+  if (personal.error) return personal;
+  const joined = attemptSync(
+    () =>
+      db
+        .query<{ organizationId: string }, [string]>(
+          `SELECT organizationId FROM member WHERE userId = ? AND role != 'owner'
+           ORDER BY createdAt DESC, rowid DESC LIMIT 1`,
+        )
+        .get(userId),
+    "STORAGE_FAILED",
+  );
+  return joined.error ? joined : ok(joined.data?.organizationId ?? personal.data);
+};
 
 export const findMembership = (userId: string, organizationId: string): Result<OrganizationView | null> => {
   const row = attemptSync(

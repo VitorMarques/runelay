@@ -1,5 +1,9 @@
-import type { MemoryFolderColor } from "@runelay/shared";
+import type { MemoryFolderColor, OrganizationRole } from "@runelay/shared";
 import type { MessageKey } from "@/lib/i18n";
+
+export const FOLDER_ACCESS_ALWAYS: readonly OrganizationRole[] = ["owner", "admin"];
+
+export const FOLDER_ACCESS_ERROR_MS = 8000;
 
 export const FOLDER_DOT_CLASS: Record<MemoryFolderColor, string> = {
   yellow: "bg-folder-yellow",

@@ -13,6 +13,7 @@ import { db } from "@/db/connection";
 import { googleSourceUrl } from "@/modules/catalog/constants/catalog.constants";
 import { catalogByUrlHash } from "@/modules/catalog/utils/catalog-index";
 import { grantedServices } from "@/modules/google/utils/google-scopes";
+import { memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
 import type {
   InstalledSourceRow,
   OAuthState,
@@ -37,7 +38,7 @@ const VIEW_SELECT = `SELECT s.name, s.config, s.oauth, s.status, s.error, s.tool
     (SELECT json_group_array(slug) FROM (
       SELECT sc.slug FROM source_context sc
       JOIN memories m ON m.organization_id = sc.organization_id AND m.slug = sc.slug
-      WHERE sc.organization_id = s.organization_id AND sc.source_name = s.name AND sc.kind = 'memory' AND ${visibleTo("m")}
+      WHERE sc.organization_id = s.organization_id AND sc.source_name = s.name AND sc.kind = 'memory' AND ${memoryVisibleTo("m")}
       ORDER BY sc.slug)) AS memories,
     (SELECT json_group_array(slug) FROM (
       SELECT sc.slug FROM source_context sc
@@ -302,6 +303,35 @@ export const updateOAuth = (key: SourceKey, patch: Partial<OAuthState>): Result<
         key.name,
       ),
   );
+};
+
+export const revokeGoogleGrant = (key: SourceKey, refreshToken: string, message: string): Result<null> => {
+  const revoked = attemptSync(
+    () =>
+      db
+        .transaction(() => {
+          const current = findSource(key);
+          if (current.error) return current;
+          const { oauth } = current.data;
+          if (oauth.tokens?.refresh_token !== refreshToken)
+            return fail("OAUTH_FAILED", "A conexão do Google mudou. Tente de novo.");
+          const cleared = {
+            ...oauth,
+            tokens: undefined,
+            google: { ...oauth.google, scopes: [], expiresAt: undefined },
+          };
+          const { changes } = db
+            .query(
+              `UPDATE sources SET oauth = ?, status = 'needs_auth', error = ?, updated_at = ${SQL_NOW}
+               WHERE organization_id = ? AND name = ?`,
+            )
+            .run(seal(cleared, sealedAt(key.organizationId, key.name, "oauth")), message, key.organizationId, key.name);
+          return changes === 1 ? ok(null) : fail("STORAGE_FAILED");
+        })
+        .immediate(),
+    "STORAGE_FAILED",
+  );
+  return revoked.error ? fail("STORAGE_FAILED") : revoked.data;
 };
 
 export const updateStatus = ({ organizationId, name }: SourceKey, { status, error, toolCount }: SourceStatusUpdate) =>

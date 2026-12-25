@@ -32,7 +32,7 @@ import {
 } from "@runelay/shared";
 import { z } from "zod";
 import { RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
-import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
+import { recordToolCall, trackedItemOf } from "@/modules/activity/repositories/activity.repository";
 import { searchContext } from "@/modules/context/services/context.service";
 import { CODEMODE_MESSAGES, LIST_SECRETS_TOOL, READ_SECRET_TOOL } from "@/modules/gateway/constants/codemode.constants";
 import {
@@ -98,7 +98,7 @@ export const permittedWrite = async <T>(
 
 export const trackedMethod =
   <S extends z.ZodType>(
-    { organizationId, apiKeyId }: GatewayCaller,
+    { organizationId, apiKeyId, viewerId }: GatewayCaller,
     schema: S,
     label: (input: z.infer<S>) => [source: string, tool: string],
     run: (input: z.infer<S>) => Result<unknown> | Promise<Result<unknown>>,
@@ -107,13 +107,16 @@ export const trackedMethod =
     const parsed = schema.safeParse(args);
     if (!parsed.success) return fail("INVALID_INPUT", z.prettifyError(parsed.error));
     const [source, tool] = label(parsed.data);
+    const itemBefore = trackedItemOf(organizationId, source, tool);
     const startedAt = performance.now();
     const result = await run(parsed.data);
     recordToolCall({
       organizationId,
       apiKeyId,
+      callerUserId: viewerId,
       source,
       tool,
+      itemBefore,
       ok: !result.error,
       durationMs: performance.now() - startedAt,
     });
@@ -131,17 +134,18 @@ const readSecret = ({ organizationId, apiKeyId }: GatewayCaller, name: string, a
 const writeOnly = (allowWrites: boolean, method: string, run: () => Result<unknown> | Promise<Result<unknown>>) =>
   allowWrites ? run() : fail("FORBIDDEN", CODEMODE_MESSAGES.runelayWriteNeedsApproval(method));
 
-const folderFilter = (organizationId: string, folder: string | undefined): Result<string | undefined> => {
+const folderFilter = (
+  { organizationId, viewerId }: GatewayCaller,
+  folder: string | undefined,
+): Result<string | undefined> => {
   if (!folder || folder === MEMORY_FOLDER_NONE) return ok(folder);
-  const resolved = resolveMemoryFolder(organizationId, folder);
+  const resolved = resolveMemoryFolder(organizationId, folder, viewerId);
   return resolved.error ? resolved : ok(resolved.data.id);
 };
 
-const listMemoryPage = (
-  { organizationId, viewerId }: GatewayCaller,
-  { folder, pinned, ...filters }: MemoryListToolInput,
-) => {
-  const folderId = folderFilter(organizationId, folder);
+const listMemoryPage = (caller: GatewayCaller, { folder, pinned, ...filters }: MemoryListToolInput) => {
+  const { organizationId, viewerId } = caller;
+  const folderId = folderFilter(caller, folder);
   if (folderId.error) return folderId;
   const pinnedFilter: ListMemoriesInput["pinned"] = pinned === undefined ? undefined : pinned ? "true" : "false";
   return listMemories(organizationId, { ...filters, folder: folderId.data, pinned: pinnedFilter }, viewerId);
@@ -168,7 +172,7 @@ const updateMemories = (
   caller: GatewayCaller,
   { slug, slugs, folder, folderId, visibility, ...fields }: MemoryUpdateToolInput,
 ) => {
-  const target = folderIdOf(caller.organizationId, { folder, folderId });
+  const target = folderIdOf(caller.organizationId, { folder, folderId }, caller.viewerId);
   if (target.error) return target;
   return permittedWrite<unknown>(caller, "memories.write", visibility, () =>
     slug
