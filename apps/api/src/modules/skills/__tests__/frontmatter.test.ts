@@ -17,7 +17,10 @@ for (const [label, newline] of [
 
   test(`a ${label} closing line accepts trailing spaces and the end of the file`, () => {
     for (const closing of ["---", "--- ", "--- \t"]) {
-      expect(splitFrontmatter(document("---", "name: demo", closing, "body"))).toEqual({ meta: { name: "demo" }, body: "body" });
+      expect(splitFrontmatter(document("---", "name: demo", closing, "body"))).toEqual({
+        meta: { name: "demo" },
+        body: "body",
+      });
       expect(splitFrontmatter(document("---", "name: demo", closing))).toEqual({ meta: { name: "demo" }, body: "" });
     }
   });
