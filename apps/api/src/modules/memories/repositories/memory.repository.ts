@@ -150,22 +150,20 @@ export const listMemories = (
     : "memories m";
   const order = match ? "bm25(memories_fts, 4, 6, 3, 1)" : "m.pinned DESC, m.updated_at DESC";
   return attemptSync(() => {
+    const rows = db
+      .query<MemoryListRow, SQLQueryBindings[]>(
+        `SELECT ${MEMORY_LIST_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      )
+      .all(viewerId, ...params, limit, cursor);
+    const items = rows.map((row) => ({ ...row, pinned: row.pinned === 1 }));
+    if (rows.length < limit && (cursor === 0 || rows.length > 0)) return pageOf(items, cursor + rows.length, cursor);
     const total =
       db
         .query<{ total: number }, SQLQueryBindings[]>(
           `SELECT COUNT(*) AS total FROM ${from} WHERE ${where.join(" AND ")}`,
         )
         .get(...params)?.total ?? 0;
-    const rows = db
-      .query<MemoryListRow, SQLQueryBindings[]>(
-        `SELECT ${MEMORY_LIST_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
-      )
-      .all(viewerId, ...params, limit, cursor);
-    return pageOf(
-      rows.map((row) => ({ ...row, pinned: row.pinned === 1 })),
-      total,
-      cursor,
-    );
+    return pageOf(items, total, cursor);
   }, "STORAGE_FAILED");
 };
 
