@@ -14,5 +14,5 @@ export const parseConditionValue = (text: string): JsonScalar => {
 export const formatConditionValue = (value: JsonScalar | undefined) => {
   if (value === undefined) return "";
   if (typeof value !== "string") return JSON.stringify(value);
-  return typeof parseConditionValue(value) === "string" ? value : JSON.stringify(value);
+  return parseConditionValue(value) === value ? value : JSON.stringify(value);
 };
