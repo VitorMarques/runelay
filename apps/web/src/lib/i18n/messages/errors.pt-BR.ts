@@ -10,6 +10,7 @@ export const errorMessages = {
     SOURCE_NOT_FOUND: "Conexão não encontrada.",
     ORGANIZATION_REQUIRED: "Escolha uma organização para continuar.",
     FORBIDDEN: "Você não tem acesso a esta organização.",
+    ORGANIZATION_CHANGED: "Sua organização ativa mudou, então nada foi salvo. Confira a tela e tente de novo.",
     LAST_ORGANIZATION: "Esta é a sua única organização.",
     MEMBERS_WITHOUT_ORGANIZATION: "Alguns membros não têm outra organização. Remova-os antes de excluir.",
     MEMORY_NOT_FOUND: "Memória não encontrada.",
@@ -37,6 +38,11 @@ export const errorMessages = {
     UPDATE_UNAVAILABLE: "Atualização pelo painel não está configurada neste servidor.",
     TELEMETRY_UNAVAILABLE: "O envio de estatísticas está desligado pelo ambiente deste servidor.",
     UPSTREAM_FAILED: "O servidor do runelay respondeu com erro.",
+    MEMBER_NOT_FOUND: "Membro não encontrado nesta organização.",
+    OWNER_LOCKED: "O dono da organização não pode ser alterado nem removido.",
+    INVITATION_NOT_FOUND: "Convite não encontrado ou revogado.",
+    ROLE_NOT_FOUND: "Cargo não encontrado neste time.",
+    INVITATION_EXPIRED: "Este convite expirou. Peça um link novo a quem administra o time.",
     APPROVAL_REQUIRED: "Esta chamada precisa de aprovação humana.",
     POLICY_NOT_FOUND: "Política não encontrada.",
     APPROVAL_NOT_FOUND: "Pedido de aprovação não encontrado.",
@@ -48,10 +54,13 @@ export const errorMessages = {
     updateForbidden: "Só donos e admins podem atualizar o runelay.",
     telemetryForbidden: "Só quem administra este runelay pode mudar o envio de estatísticas.",
     stdioDisabled: "Conexões por comando local estão desligadas neste servidor (RUNELAY_ENABLE_STDIO).",
-    stdioForbidden: "Só owner ou admin, logado no painel, cria conexão por comando local.",
+    stdioForbidden: "Só quem administra este runelay, como owner ou admin no painel, cria conexão por comando local.",
     approvalAgentForbidden: "Para decidir por chave de API, o cargo precisa da permissão de aprovar pelo agente.",
     policyAgentForbidden:
       "Para mudar políticas por chave de API, o cargo precisa da permissão de configurar pelo agente.",
+    memoryMoveHides: "Esta mudança de pasta tira a memória de parte do time: só quem pode apagar memórias faz isso.",
+    memoryMoveOpens:
+      "Esta mudança de pasta mostra a memória a mais cargos: só quem gerencia cargos, pelo painel, faz isso.",
   },
   validation: {
     slug: "Use letras minúsculas, números e hífen",
@@ -60,6 +69,7 @@ export const errorMessages = {
     reservedName: "Esse nome é reservado",
     configOrEnabled: "Envie config ou enabled",
     tokenRequired: "Envie accessToken ou refreshToken",
+    inviteEmail: "Corrija o e-mail ou use um nome sem @",
     policyPath: "Use um caminho com pontos, como amount ou customer.id",
   },
 };

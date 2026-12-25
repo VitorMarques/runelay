@@ -17,7 +17,10 @@ import {
   Settings01Icon,
   SlidersHorizontalIcon,
   Store01Icon,
+  UserGroupIcon,
   UserIcon,
+  UserMultipleIcon,
+  UserShield01Icon,
 } from "@hugeicons/core-free-icons";
 import { linkOptions } from "@tanstack/react-router";
 import type { NavCategory } from "./nav.types";
@@ -99,6 +102,22 @@ export const NAV_CATEGORIES: NavCategory[] = [
           { label: "layout.nav.apiKeys", icon: Key01Icon, link: linkOptions({ to: "/api-keys" }) },
           { label: "layout.nav.setupAgents", icon: ComputerTerminal01Icon, link: linkOptions({ to: "/setup" }) },
           { label: "layout.nav.approvals", icon: SecurityCheckIcon, link: linkOptions({ to: "/approvals" }) },
+        ],
+      },
+    ],
+  },
+  {
+    id: "team",
+    label: "layout.nav.team",
+    icon: UserGroupIcon,
+    link: linkOptions({ to: "/members" }),
+    paths: ["/members"],
+    sections: [
+      {
+        label: "layout.nav.team",
+        items: [
+          { label: "layout.nav.members", icon: UserMultipleIcon, link: linkOptions({ to: "/members" }), exact: true },
+          { label: "layout.nav.roles", icon: UserShield01Icon, link: linkOptions({ to: "/members/roles" }) },
         ],
       },
     ],

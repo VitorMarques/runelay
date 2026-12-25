@@ -25,7 +25,7 @@ const sessionRoutes = new Hono<SessionEnv>()
 
 const accountRoutes = new Hono<AppEnv>()
   .use(requireOrganization)
-  .get("/status", (c) => respond(c, describeCliStatus(c.var.organizationId)))
+  .get("/status", (c) => respond(c, describeCliStatus(c.var.organizationId, c.var.viewerId)))
   .delete("/key", (c) => {
     if (!c.var.apiKeyId) return respondError(c, "API_KEY_REQUIRED");
     return respond(c, deleteApiKey(c.var.organizationId, c.var.apiKeyId));
