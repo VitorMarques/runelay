@@ -1,5 +1,6 @@
 import type { GoogleConfig, OAuthClientInput, SourceConfig, SourceView } from "@runelay/shared";
 import type { DraftKind, SourceDraft } from "@/modules/sources/schemas/source-draft.schema";
+import { formatCommandLine } from "@/modules/sources/utils/command-line";
 import { formatKeyValueLines } from "@/modules/sources/utils/key-value-lines";
 
 const EMPTY_DRAFT: SourceDraft = {
@@ -9,6 +10,7 @@ const EMPTY_DRAFT: SourceDraft = {
   spec: "",
   baseUrl: "",
   headers: "",
+  query: {},
   env: "",
   oauthClientId: "",
   oauthClientSecret: "",
@@ -22,7 +24,7 @@ export const draftFromConfig = (config: Exclude<SourceConfig, GoogleConfig>): So
     return {
       ...EMPTY_DRAFT,
       kind: "stdio",
-      command: [config.command, ...config.args].join(" "),
+      command: formatCommandLine([config.command, ...config.args]),
       env: formatKeyValueLines(config.env, "="),
     };
   }
@@ -33,6 +35,7 @@ export const draftFromConfig = (config: Exclude<SourceConfig, GoogleConfig>): So
       spec: config.spec,
       baseUrl: config.baseUrl ?? "",
       headers: formatKeyValueLines(config.headers, ": "),
+      query: config.query,
     };
   }
   return { ...EMPTY_DRAFT, url: config.url, headers: formatKeyValueLines(config.headers, ": ") };

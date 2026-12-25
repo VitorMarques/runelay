@@ -74,6 +74,17 @@ export function SourceConfigFields({ draft, onChange, lockKind = false }: Source
         </Field>
       )}
 
+      {draft.kind === "openapi" &&
+        Object.entries(draft.query).map(([key, value]) => (
+          <Field key={key} label={`Query: ${key}`}>
+            <Input
+              value={value}
+              onChange={(event) => onChange({ ...draft, query: { ...draft.query, [key]: event.target.value } })}
+              autoComplete="off"
+            />
+          </Field>
+        ))}
+
       {draft.kind === "stdio" ? (
         <Field label={t("sources.fields.env")} hint={t("sources.fields.envHint")}>
           <Textarea
