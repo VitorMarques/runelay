@@ -74,7 +74,10 @@ export const loadConnection = async (
     const tools: Tool[] = [];
     let cursor: string | undefined;
     do {
-      const page = await client.listTools({ cursor });
+      const page = await client.listTools({ cursor }).catch(async (error) => {
+        await initial.close().catch(() => {});
+        throw error;
+      });
       for (const tool of page.tools) {
         tools.push({
           name: tool.name,
