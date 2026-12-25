@@ -246,4 +246,6 @@ export const MIGRATIONS = [
   )`,
   "CREATE INDEX IF NOT EXISTS tool_cache_source ON tool_cache (organization_id, source)",
   "CREATE INDEX IF NOT EXISTS tool_cache_expires ON tool_cache (organization_id, expires_at)",
+  "CREATE INDEX IF NOT EXISTS memories_pinned ON memories (organization_id, name, folder_id) WHERE pinned = 1",
+  "CREATE INDEX IF NOT EXISTS tool_cache_created ON tool_cache (organization_id, created_at)",
 ];
