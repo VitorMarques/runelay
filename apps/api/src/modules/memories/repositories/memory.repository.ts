@@ -40,7 +40,12 @@ import type {
 import { parseLinks } from "@/modules/memories/utils/parse-links";
 import { folderScope } from "@/modules/memory-folders/constants/memory-folder.constants";
 import { readFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
-import { effectiveRoleIds, inHiddenFolder, memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
+import {
+  effectiveRoleIds,
+  folderVisibleTo,
+  inHiddenFolder,
+  memoryVisibleTo,
+} from "@/modules/memory-folders/utils/folder-access";
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
 import { SQL_NOW } from "@/shared/constants/sql.constants";
 import { quotasEnabled, withinQuota } from "@/shared/quota";
@@ -562,21 +567,22 @@ export const updateMemoriesOwner = (
 export const findMissingImportFolder = (
   organizationId: string,
   memories: ImportedMemoryInput[],
+  viewerId: string | null = null,
 ): Result<string | null> => {
   const filed = memories.flatMap(({ slug, folderId }) => (folderId ? [{ slug, folderId }] : []));
   if (filed.length === 0) return ok(null);
   return attemptSync(
     () =>
       db
-        .query<{ folderId: string }, [string, string]>(
+        .query<{ folderId: string }, [string, string, string | null]>(
           `SELECT i.value ->> 'folderId' AS folderId FROM json_each(?1) i
            WHERE NOT EXISTS (SELECT 1 FROM memories m
                WHERE m.organization_id = ?2 AND m.slug = i.value ->> 'slug')
              AND NOT EXISTS (SELECT 1 FROM memory_folders f
-               WHERE f.organization_id = ?2 AND f.id = i.value ->> 'folderId')
+               WHERE f.organization_id = ?2 AND f.id = i.value ->> 'folderId' AND ${folderVisibleTo("f", "?3")})
            LIMIT 1`,
         )
-        .get(JSON.stringify(filed), organizationId)?.folderId ?? null,
+        .get(JSON.stringify(filed), organizationId, viewerId)?.folderId ?? null,
     "STORAGE_FAILED",
   );
 };
@@ -590,7 +596,8 @@ export const upsertMemories = (
   attemptSync(
     db.transaction(() => {
       const stored = db.query<StoredMemoryRow, [string | null, string, string]>(
-        `SELECT name, description, type, body, pinned, updated_at AS updatedAt, ${memoryVisibleTo("memories")} AS visible
+        `SELECT name, description, type, body, pinned, updated_at AS updatedAt, owner_user_id AS ownerId,
+           ${memoryVisibleTo("memories")} AS visible
          FROM memories WHERE organization_id = ? AND slug = ?`,
       );
       const version = db.query(

@@ -282,9 +282,9 @@ export const importMemories = (
   if (size.error) return size;
   const allowed = allowPrivateImport(memories, viewerId);
   if (allowed.error) return allowed;
-  const missingFolder = findMissingImportFolder(organizationId, memories);
+  const missingFolder = findMissingImportFolder(organizationId, memories, viewerId);
   if (missingFolder.error) return missingFolder;
-  const folder = ensureMemoryFolder(organizationId, missingFolder.data);
+  const folder = ensureMemoryFolder(organizationId, missingFolder.data, viewerId);
   if (folder.error) return folder;
   const quota = memoryQuota(
     organizationId,
