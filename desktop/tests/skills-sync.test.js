@@ -1,15 +1,52 @@
-import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readSkill } from "../skills-sync.js";
 
 const base = mkdtempSync(join(tmpdir(), "runelay-skills-sync-"));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const write = (path, content) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, content);
 };
+
+test("skill attachments keep empty and UTF-8 text and ignore binary and hidden files", () => {
+  const root = join(base, "attachments");
+  write(join(root, "SKILL.md"), "body");
+  write(join(root, "empty"), "");
+  write(join(root, "docs", "guide.md"), "Olá, 世界");
+  write(join(root, "image.png"), "text");
+  write(join(root, "binary"), "data\0data");
+  write(join(root, ".hidden", "secret"), "hidden");
+  write(join(root, "node_modules", "lib.js"), "skip");
+  write(join(root, "oversize"), "x".repeat(200 * 1024 + 1));
+  const { files } = readSkill(base, "attachments");
+  expect(files).toHaveLength(2);
+  expect(files).toContainEqual({ path: "empty", content: "" });
+  expect(files).toContainEqual({ path: "docs/guide.md", content: "Olá, 世界" });
+});
+
+test("the attachment cap spans directories and later text files still affect updatedAt", () => {
+  const root = join(base, "capped");
+  write(join(root, "SKILL.md"), "body");
+  const paths = Array.from({ length: 201 }, (_, index) => `docs-${index % 3}/${index}.txt`);
+  for (const path of paths) write(join(root, path), path);
+  write(join(root, "binary"), "data\0data");
+  const { files } = readSkill(base, "capped");
+  expect(files).toHaveLength(200);
+  const included = new Set(files.map((file) => file.path));
+  const omitted = paths.find((path) => !included.has(path));
+  const latest = new Date(Date.now() + 60_000);
+  latest.setMilliseconds(0);
+  utimesSync(join(root, omitted), latest, latest);
+  const newer = new Date(latest.getTime() + 60_000);
+  utimesSync(join(root, "binary"), newer, newer);
+  const skill = readSkill(base, "capped");
+  expect(skill.files).toEqual(files);
+  expect(skill.updatedAt).toBe(latest.toISOString());
+});
 
 test("skill sync never follows symlinks out of the skill folder", () => {
   const skills = join(base, "skills");
