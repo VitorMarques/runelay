@@ -38,7 +38,6 @@ import type {
   StoredMemoryRow,
 } from "@/modules/memories/types/memory.types";
 import { parseLinks } from "@/modules/memories/utils/parse-links";
-import { folderScope } from "@/modules/memory-folders/constants/memory-folder.constants";
 import { readFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
 import { effectiveRoleIds, inHiddenFolder, memoryVisibleTo } from "@/modules/memory-folders/utils/folder-access";
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
@@ -138,8 +137,10 @@ export const listMemories = (
   }
   if (folder === MEMORY_FOLDER_NONE) where.push("m.folder_id IS NULL");
   else if (folder) {
-    where.push(folderScope("m"));
-    params.push(folder, folder);
+    where.push(
+      "m.folder_id IN (SELECT ? UNION ALL SELECT id FROM memory_folders WHERE organization_id = ? AND parent_id = ?)",
+    );
+    params.push(folder, organizationId, folder);
   }
   if (match) {
     where.push("memories_fts MATCH ?");
@@ -150,22 +151,20 @@ export const listMemories = (
     : "memories m";
   const order = match ? "bm25(memories_fts, 4, 6, 3, 1)" : "m.pinned DESC, m.updated_at DESC";
   return attemptSync(() => {
+    const rows = db
+      .query<MemoryListRow, SQLQueryBindings[]>(
+        `SELECT ${MEMORY_LIST_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      )
+      .all(viewerId, ...params, limit, cursor);
+    const items = rows.map((row) => ({ ...row, pinned: row.pinned === 1 }));
+    if (rows.length < limit && (cursor === 0 || rows.length > 0)) return pageOf(items, cursor + rows.length, cursor);
     const total =
       db
         .query<{ total: number }, SQLQueryBindings[]>(
           `SELECT COUNT(*) AS total FROM ${from} WHERE ${where.join(" AND ")}`,
         )
         .get(...params)?.total ?? 0;
-    const rows = db
-      .query<MemoryListRow, SQLQueryBindings[]>(
-        `SELECT ${MEMORY_LIST_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
-      )
-      .all(viewerId, ...params, limit, cursor);
-    return pageOf(
-      rows.map((row) => ({ ...row, pinned: row.pinned === 1 })),
-      total,
-      cursor,
-    );
+    return pageOf(items, total, cursor);
   }, "STORAGE_FAILED");
 };
 
