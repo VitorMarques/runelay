@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { EXECUTE_CONCURRENCY, EXECUTE_LIMITS } from "@/modules/gateway/constants/sandbox.constants";
+import { EXECUTE_CONCURRENCY, EXECUTE_LIMITS, MCP_RATE_WINDOW_MS } from "@/modules/gateway/constants/sandbox.constants";
 import { runInSandbox } from "@/modules/gateway/sandbox/run-in-sandbox";
-import { acquireExecuteSlot, consumeMessages, countMessages } from "@/modules/gateway/services/gateway-limits";
+import {
+  acquireExecuteSlot,
+  consumeMessages,
+  countMessages,
+  trackedMessageKeys,
+} from "@/modules/gateway/services/gateway-limits";
 
 describe("sandbox isolation", () => {
   test("an infinite loop in the guest does not block the main thread", async () => {
@@ -70,6 +75,19 @@ describe("message rate limit", () => {
       body: "{not json",
     });
     expect(await countMessages(invalid)).toBe(1);
+  });
+
+  test("drops inactive keys without evicting outstanding messages or retaining rejected batches", () => {
+    const start = Date.now() + 2 * MCP_RATE_WINDOW_MS;
+    consumeMessages("inactive", 2, 3, start);
+    consumeMessages("active", 1, 3, start);
+    consumeMessages("active", 2, 3, start + 5_500);
+    const now = start + MCP_RATE_WINDOW_MS;
+    expect(consumeMessages("oversized", 4, 3, now)).toEqual({ allowed: false, retryAfter: 60 });
+    expect(trackedMessageKeys()).toBe(1);
+    expect(consumeMessages("active", 2, 3, now)).toEqual({ allowed: false, retryAfter: 6 });
+    expect(consumeMessages("active", 1, 3, now)).toEqual({ allowed: true, retryAfter: 0 });
+    expect(consumeMessages("active", 2, 3, now + 5_500)).toEqual({ allowed: true, retryAfter: 0 });
   });
 
   test("consumes one token per message and reports retry-after", () => {
