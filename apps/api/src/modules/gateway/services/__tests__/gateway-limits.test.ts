@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { EXECUTE_CONCURRENCY, EXECUTE_LIMITS, MCP_RATE_WINDOW_MS } from "@/modules/gateway/constants/sandbox.constants";
 import { runInSandbox } from "@/modules/gateway/sandbox/run-in-sandbox";
 import {
@@ -78,7 +78,7 @@ describe("message rate limit", () => {
   });
 
   test("drops inactive keys without evicting outstanding messages or retaining rejected batches", () => {
-    const start = Date.now() + 2 * MCP_RATE_WINDOW_MS;
+    const start = Math.ceil(performance.now()) + 2 * MCP_RATE_WINDOW_MS;
     consumeMessages("inactive", 2, 3, start);
     consumeMessages("active", 1, 3, start);
     consumeMessages("active", 2, 3, start + 5_500);
@@ -88,6 +88,20 @@ describe("message rate limit", () => {
     expect(consumeMessages("active", 2, 3, now)).toEqual({ allowed: false, retryAfter: 6 });
     expect(consumeMessages("active", 1, 3, now)).toEqual({ allowed: true, retryAfter: 0 });
     expect(consumeMessages("active", 2, 3, now + 5_500)).toEqual({ allowed: true, retryAfter: 0 });
+  });
+
+  test("keeps the quota when the system clock changes within the window", () => {
+    try {
+      expect(consumeMessages("clock", 3, 3).allowed).toBe(true);
+      for (const offset of [2 * MCP_RATE_WINDOW_MS, -2 * MCP_RATE_WINDOW_MS]) {
+        setSystemTime(new Date(Date.now() + offset));
+        expect(consumeMessages("other", 1, 3).allowed).toBe(true);
+        expect(consumeMessages("clock", 1, 3).allowed).toBe(false);
+        setSystemTime();
+      }
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("consumes one token per message and reports retry-after", () => {

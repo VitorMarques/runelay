@@ -38,7 +38,7 @@ const sweep = (now: number) => {
 
 export const trackedMessageKeys = () => messageWindows.size;
 
-export const consumeMessages = (key: string, count: number, limit: number, now = Date.now()) => {
+export const consumeMessages = (key: string, count: number, limit: number, now = performance.now()) => {
   sweep(now);
   const recent = messageWindows.get(key) ?? [];
   let kept = 0;
