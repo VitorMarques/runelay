@@ -26,6 +26,7 @@ export interface StoredMemoryRow extends Omit<MemoryContent, "slug"> {
   type: MemoryView["type"];
   pinned: 0 | 1;
   updatedAt: string;
+  ownerId: string | null;
   visible: 0 | 1;
 }
 

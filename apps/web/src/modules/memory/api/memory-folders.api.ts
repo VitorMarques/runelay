@@ -2,6 +2,7 @@ import type {
   BulkMemoryFolderInput,
   BulkUpdateView,
   CreateMemoryFolderInput,
+  CreateRestrictedMemoryFolderInput,
   MemoryFolderView,
   UpdateMemoryFolderAccessInput,
   UpdateMemoryFolderInput,
@@ -16,6 +17,9 @@ export const memoryFoldersQuery = queryOptions({
 
 export const createMemoryFolder = (input: CreateMemoryFolderInput) =>
   api.post<MemoryFolderView>("/memory-folders", input);
+
+export const createRestrictedMemoryFolder = (input: CreateRestrictedMemoryFolderInput) =>
+  api.post<MemoryFolderView>("/memory-folders/restricted", input);
 
 export const updateMemoryFolder = (id: string, input: UpdateMemoryFolderInput) =>
   api.patch<MemoryFolderView>(`/memory-folders/${encodeURIComponent(id)}`, input);

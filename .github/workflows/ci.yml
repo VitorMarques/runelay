@@ -20,7 +20,9 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      lint: ${{ steps.filter.outputs.lint }}
+      web: ${{ steps.filter.outputs.web }}
+      test_api: ${{ steps.filter.outputs.test_api }}
       api: ${{ steps.filter.outputs.api }}
       desktop: ${{ steps.filter.outputs.desktop }}
     steps:
@@ -33,14 +35,25 @@ jobs:
               - "packages/**"
               - "bun.lock"
               - "package.json"
-              - "tsconfig.base.json"
+              - "tsconfig*.json"
+              - "bunfig.toml"
+              - "apps/*/package.json"
               - ".github/workflows/ci.yml"
               - ".github/actions/**"
-            code:
-              - "!{**/*.md,docs/**,LICENSE,.github/ISSUE_TEMPLATE/**,.github/FUNDING.yml,.github/pull_request_template.md}"
-            api:
+            lint:
+              - *shared
+              - "apps/**"
+              - "scripts/**"
+              - "*.json"
+              - ".gitignore"
+            web:
+              - *shared
+              - "apps/web/**"
+            api: &api
               - *shared
               - "apps/api/**"
+            test_api:
+              - *api
               - "catalog/**"
             desktop:
               - "desktop/**"
@@ -50,7 +63,7 @@ jobs:
   lint:
     name: Lint (biome)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -60,13 +73,15 @@ jobs:
           persist-credentials: false
       - name: Set up bun and install dependencies
         uses: ./.github/actions/setup
+        with:
+          scope: lint
       - name: Lint and check formatting
         run: bunx biome ci .
 
   typecheck:
     name: Typecheck
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -76,13 +91,28 @@ jobs:
           persist-credentials: false
       - name: Set up bun and install dependencies
         uses: ./.github/actions/setup
-      - name: Typecheck every workspace
-        run: bun run typecheck
+      - name: Typecheck affected workspaces
+        env:
+          API: ${{ needs.changes.outputs.api }}
+          WEB: ${{ needs.changes.outputs.web }}
+        run: |
+          if [[ "$API" == true && "$WEB" == true ]]; then
+            bun run typecheck
+          elif [[ "$API" == true ]]; then
+            bun --filter @runelay/api typecheck
+          else
+            bun --filter @runelay/web typecheck
+          fi
+
+      - name: Run web tests
+        if: needs.changes.outputs.web == 'true'
+        run: bun test --isolate
+        working-directory: apps/web
 
   test-api:
     name: Test · api
     needs: changes
-    if: needs.changes.outputs.api == 'true'
+    if: needs.changes.outputs.test_api == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -92,6 +122,8 @@ jobs:
           persist-credentials: false
       - name: Set up bun and install dependencies
         uses: ./.github/actions/setup
+        with:
+          scope: api
       - name: Run api tests
         run: bun run test
         working-directory: apps/api

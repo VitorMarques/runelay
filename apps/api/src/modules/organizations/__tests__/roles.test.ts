@@ -201,6 +201,8 @@ describe("creating roles", () => {
 
 describe("editing roles", () => {
   test("renames and changes permissions of a custom role", async () => {
+    const existing = await createRole(owner, "Publisher", []);
+    expect(existing.response.status).toBe(201);
     const { data: role } = await createRole(owner, "Draft", ["memories.write"]);
     const renamed = await patchRole(owner, role.id, { name: "Writer" });
     expect((await body<RoleView>(renamed)).data).toMatchObject({ name: "Writer", permissions: ["memories.write"] });
@@ -209,7 +211,7 @@ describe("editing roles", () => {
       name: "Writer",
       permissions: ["connections.create", "skills.write"],
     });
-    const taken = await patchRole(owner, role.id, { name: "editor" });
+    const taken = await patchRole(owner, role.id, { name: "publisher" });
     expect(taken.status).toBe(409);
     expect((await patchRole(owner, role.id, { name: "WRITER" })).status).toBe(200);
     expect((await patchRole(owner, role.id, {})).status).toBe(400);

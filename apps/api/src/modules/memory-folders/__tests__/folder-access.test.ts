@@ -14,6 +14,7 @@ import {
 } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
+import { BRIEF_MAX_CHARS } from "@/modules/context/constants/context.constants";
 import { pinnedInstructions } from "@/modules/context/services/context.service";
 import { MEMORY_MOVE_HIDES_MESSAGE, MEMORY_MOVE_OPENS_MESSAGE } from "@/modules/memories/constants/memory.constants";
 import {
@@ -25,8 +26,10 @@ import {
   FOLDER_RESTRICTED_DELETE_MESSAGE,
   FOLDER_RESTRICTED_MOVE_MESSAGE,
 } from "@/modules/memory-folders/constants/memory-folder.constants";
+import { findFolderView, listFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
 import { ROLE_FOLDER_ESCALATION_MESSAGE } from "@/modules/organizations/constants/role.constants";
 import { upsertSource } from "@/modules/sources/repositories/source.repository";
+import { withQueryFaultAsync } from "../../../../test/db-fault-helpers";
 import { connectGateway, textOf } from "../../../../test/gateway-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { withEnv } from "../../../../test/sources-helpers";
@@ -211,6 +214,22 @@ describe("reads", () => {
     expect(await status(insider)).toBe(3);
   });
 
+  test("hidden pinned rules neither appear in nor shorten a member's brief", async () => {
+    const briefOf = async (account: TestAccount) =>
+      (await send<ContextBriefView>(as(account), "/v1/context/brief")).data;
+    const before = await briefOf(member);
+    const slugs = Array.from({ length: 40 }, (_, index) => `vault-rule-${index}`);
+    for (const slug of slugs) {
+      await makeMemory(slug, { folderId: vault.id, pinned: true, description: "d".repeat(300) });
+    }
+    const visible = await briefOf(insider);
+    const after = await briefOf(member);
+    for (const slug of slugs) await send(as(owner), `/v1/memories/${slug}`, "DELETE");
+    expect(after).toEqual(before);
+    expect(visible.markdown.length).toBeLessThanOrEqual(BRIEF_MAX_CHARS);
+    expect(slugs.every((slug) => visible.markdown.includes(`(\`${slug}\`)`))).toBe(true);
+  });
+
   test("an agent follows the role of the key's owner", async () => {
     const gateway = await connectGateway((await createApiKey(member, "agent")).key);
     const run = async (name: string, args: Record<string, unknown>) =>
@@ -230,6 +249,56 @@ describe("reads", () => {
     expect(texts).not.toContain("Name secret");
     expect(texts).not.toContain(vault.id);
     expect((await read(as(owner), "agent-note")).status).toBe(404);
+  });
+});
+
+describe("memory count", () => {
+  test("list and detail agree per reader, with private memories, subfolders and the same ids in another team", async () => {
+    const lead = await signUp("Count Lead");
+    const listed = await joinTeam(lead, "Count Listed", "viewer");
+    const outsider = await joinTeam(lead, "Count Outsider");
+    const rival = await signUp("Count Rival");
+    db.query("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, 'member', ?)").run(
+      crypto.randomUUID(),
+      rival.organizationId,
+      outsider.userId,
+      new Date().toISOString(),
+    );
+    const tree = [
+      { id: "vault", parentId: null, shared: 1 },
+      { id: "vault-child", parentId: "vault", shared: 2 },
+      { id: "open", parentId: null, shared: 3 },
+      { id: "open-child", parentId: "open", shared: 4 },
+    ];
+    const seed = (organizationId: string, vaultRoles: string | null, extra: number, owners: string[]) => {
+      for (const { id, parentId, shared } of tree) {
+        db.query(
+          "INSERT INTO memory_folders (organization_id, id, name, color, parent_id, role_ids) VALUES (?, ?, ?, 'red', ?, ?)",
+        ).run(organizationId, id, id, parentId, id === "vault" ? vaultRoles : null);
+        for (const [index, ownerId] of [...Array<null>(shared + extra).fill(null), ...owners].entries())
+          db.query(
+            `INSERT INTO memories (organization_id, slug, name, type, body, folder_id, owner_user_id)
+             VALUES (?, ?, 'Count', 'project', '', ?, ?)`,
+          ).run(organizationId, `${id}-${index}`, id, ownerId);
+      }
+    };
+    seed(lead.organizationId, '["viewer"]', 0, [lead.userId, outsider.userId, outsider.userId]);
+    seed(rival.organizationId, null, 10, [outsider.userId]);
+
+    const counts = (organizationId: string, viewerId: string | null) => {
+      const list = listFolders(organizationId, viewerId).data ?? [];
+      const listCounts = tree.map(({ id }) => list.find((folder) => folder.id === id)?.memoryCount ?? null);
+      const detailCounts = tree.map(({ id }) => findFolderView(organizationId, id, viewerId).data?.memoryCount ?? null);
+      expect(detailCounts).toEqual(listCounts);
+      return listCounts;
+    };
+    expect(counts(lead.organizationId, lead.userId)).toEqual([2, 3, 4, 5]);
+    expect(counts(lead.organizationId, listed.userId)).toEqual([1, 2, 3, 4]);
+    expect(counts(lead.organizationId, outsider.userId)).toEqual([null, null, 5, 6]);
+    expect(counts(lead.organizationId, null)).toEqual([null, null, 3, 4]);
+    expect(counts(lead.organizationId, rival.userId)).toEqual([null, null, 3, 4]);
+    expect(counts(rival.organizationId, outsider.userId)).toEqual([12, 13, 14, 15]);
+    expect(counts(rival.organizationId, rival.userId)).toEqual([11, 12, 13, 14]);
   });
 });
 
@@ -279,6 +348,34 @@ describe("writes", () => {
     ];
     for (const { error } of refusals) expect(error?.code).toBe("MEMORY_FOLDER_NOT_FOUND");
     expect((await read(as(owner), "open-note")).data.folderId).toBe(open.id);
+  });
+
+  test("an import files new items only into folders the importer sees", async () => {
+    const importInto = (auth: Auth, slug: string, folderId: string, visibility = "private") =>
+      send<ImportResultView>(auth, "/v1/memories/import", "POST", {
+        memories: [{ slug, name: slug, type: "project", body: "x", folderId, visibility }],
+      });
+    for (const folderId of [vault.id, vaultChild.id]) {
+      for (const visibility of ["private", "shared"]) {
+        const refused = await importInto(as(member), "import-sneak", folderId, visibility);
+        expect(refused).toMatchObject({ status: 404, error: { code: "MEMORY_FOLDER_NOT_FOUND" } });
+      }
+    }
+    expect((await read(as(owner), "import-sneak")).status).toBe(404);
+    expect((await importInto(as(viewer), "import-viewer", open.id)).status).toBe(403);
+    expect((await importInto(as(insider), "import-insider", vaultChild.id)).data.written).toBe(1);
+    expect((await read(as(insider), "import-insider")).data).toMatchObject({
+      folderId: vaultChild.id,
+      visibility: "private",
+    });
+    expect((await read(as(owner), "import-insider")).status).toBe(404);
+    expect((await importInto(as(admin), "import-admin", vault.id, "shared")).data.written).toBe(1);
+    expect((await read(as(insider), "import-admin")).data.folderId).toBe(vault.id);
+    expect((await read(as(member), "import-admin")).status).toBe(404);
+    for (const slug of ["import-insider", "import-admin"]) {
+      const account = slug === "import-admin" ? admin : insider;
+      expect((await send(as(account), `/v1/memories/${slug}`, "DELETE")).status).toBe(200);
+    }
   });
 
   test("a private memory stays with its owner and is not shared into a folder they cannot see", async () => {
@@ -477,6 +574,29 @@ describe("changing the access", () => {
     expect((await restrict(as(owner), "missing", null)).error?.code).toBe("MEMORY_FOLDER_NOT_FOUND");
   });
 
+  test("refuses a role of another organization and a missing one next to valid ones", async () => {
+    const stranger = await signUp("Folder Stranger");
+    const { data: foreign } = await createRole(stranger, "Foreign", ["folders.manage"]);
+    for (const roleIds of [[foreign.id], [insiderRole, foreign.id], ["member", insiderRole, "role_missing"]]) {
+      const refused = await restrict(as(owner), open.id, roleIds);
+      expect(refused.error).toMatchObject({ code: "INVALID_INPUT", message: FOLDER_ACCESS_ROLES_MESSAGE });
+    }
+  });
+
+  test("looks up only custom roles and reports a storage failure", async () => {
+    const folder = await makeFolder("Lookup");
+    const isRoleLookup = (sql: string) => /FROM organization_roles\s+WHERE/.test(sql);
+    const choose = (roleIds: string[]) =>
+      withQueryFaultAsync(isRoleLookup, () => restrict(as(owner), folder.id, roleIds));
+    expect((await choose(["member", "viewer"])).data.roleIds).toEqual(["member", "viewer"]);
+    expect((await choose([])).data.roleIds).toEqual([]);
+    expect((await choose(["admin", insiderRole])).error?.code).toBe("INVALID_INPUT");
+    expect((await choose([insiderRole])).error?.code).toBe("STORAGE_FAILED");
+    const repeated = await restrict(as(owner), folder.id, [insiderRole, insiderRole, "member"]);
+    expect(repeated.data.roleIds).toEqual([insiderRole, "member"]);
+    await restrict(as(owner), folder.id, null);
+  });
+
   test("member and viewer can be chosen", async () => {
     const shared = await makeFolder("Readers");
     expect((await restrict(as(admin), shared.id, ["viewer", "viewer"])).data.roleIds).toEqual(["viewer"]);
@@ -494,6 +614,7 @@ describe("changing the access", () => {
     const { data: role } = await createRole(owner, "Role Manager", ["roles.manage", "folders.manage"]);
     const manager = await joinTeam(owner, "Folder Manager", role.id);
     expect((await restrict(as(manager), open.id, ["member"])).error?.message).toBe(FOLDER_ACCESS_OWN_ROLE_MESSAGE);
+    expect((await restrict(as(manager), open.id, [])).error?.message).toBe(FOLDER_ACCESS_OWN_ROLE_MESSAGE);
     expect((await restrict(as(manager), vault.id, [role.id])).status).toBe(404);
     expect((await restrict(as(manager), open.id, [role.id, "member"])).status).toBe(200);
     expect((await restrict(as(manager), open.id, null)).data.roleIds).toBeNull();

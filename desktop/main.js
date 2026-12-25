@@ -30,7 +30,7 @@ import {
   shell,
   Tray,
 } from "electron";
-import { canStoreKey, createConfirmGate, keyApproval, readKeyStatus } from "./agent-key.js";
+import { canStoreKey, createAgentKeyChecks, createConfirmGate, keyApproval, readKeyStatus } from "./agent-key.js";
 import { answersHealth, chooserFocus, chooserOptions, listedServers, planChoice, reconnectDelay, waitForHealth } from "./server-choice.js";
 import { createServerGuard } from "./server-guard.js";
 import { isOAuthHandoff, isOpenLink, MAX_URL_LENGTH, parseServerUrl, readConnectLink, URL_ERRORS } from "./server-url.js";
@@ -437,12 +437,6 @@ const activeUrl = () => {
 
 const keyStatus = (url, apiKey) => readKeyStatus(url, apiKey, { timeoutMs: PROBE_TIMEOUT_MS });
 
-const agentConnection = async () => {
-  const connection = skillConnection();
-  if (!connection) return null;
-  return (await keyStatus(connection.url, connection.apiKey)).status === "invalid" ? null : connection;
-};
-
 const storeApiKey = (apiKey, approval) => {
   if (!canStoreKey(approval)) return false;
   saveConfig({
@@ -572,6 +566,13 @@ const runDoctorReport = async (connection) => {
   rememberPaths(report.checks);
   return { error: null, agents: report.agents, checks: report.checks };
 };
+
+const agentKeyChecks = createAgentKeyChecks({
+  findConnection: skillConnection,
+  keyStatus,
+  runReport: runDoctorReport,
+  errors: ERRORS,
+});
 
 const agentKeyGate = createConfirmGate({ cooldownMs: CONFIRM_COOLDOWN_MS });
 
@@ -942,7 +943,7 @@ const registerBridge = () => {
   );
   ipcMain.handle(
     "runelay:agent-key-status",
-    guard(async () => ({ ready: Boolean(await agentConnection()) })),
+    guard(() => agentKeyChecks.readiness()),
   );
   ipcMain.handle("runelay:save-agent-key", async (event, apiKey) => {
     if (!isFromMainWindow(event)) throw new Error("forbidden");
@@ -1001,11 +1002,7 @@ const registerBridge = () => {
   });
   ipcMain.handle(
     "runelay:doctor",
-    guard(async () => {
-      const connection = await agentConnection();
-      if (!connection) return { error: ERRORS.missingKey, code: "missing_key", agents: [], checks: [] };
-      return { ...(await runDoctorReport(connection)), code: null };
-    }),
+    guard(() => agentKeyChecks.doctor()),
   );
   ipcMain.handle(
     "runelay:skills-sync-status",
@@ -1544,6 +1541,7 @@ const skillStatusLabel = () => {
   if (!config?.syncSkills) return copy.off;
   if (skillStatus?.missingKey) return copy.missingKey;
   if (skillStatus?.ok) return copy.synced(formatTime(skillStatus.at));
+  if (skillStatus?.tooLarge) return copy.tooLarge(skillStatus.tooLarge.join(", "));
   if (skillStatus) return copy.failed(formatTime(skillStatus.at));
   return skillSync?.watching() ? copy.watching : copy.noFolders;
 };
@@ -1873,7 +1871,10 @@ const panelSnapshot = async () => {
             .slice(0, PANEL_CATALOG_ICONS),
         }
       : null,
-    skillSync: { state: skillSyncState() },
+    skillSync: {
+      state: skillSyncState(),
+      detail: skillSyncState() === "failed" && skillStatus.tooLarge ? skillStatusLabel() : null,
+    },
     locale: await panelLocale(),
   };
 };
