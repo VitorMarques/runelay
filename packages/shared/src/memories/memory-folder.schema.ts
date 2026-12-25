@@ -45,4 +45,10 @@ export const updateMemoryFolderSchema = z
   .partial()
   .refine((body) => Object.keys(body).length > 0, "Envie ao menos um campo");
 
+const folderRoleIdsSchema = z.array(z.string().trim().min(1).max(64));
+
+export const createRestrictedMemoryFolderSchema = createMemoryFolderSchema.extend({ roleIds: folderRoleIdsSchema });
+
+export const updateMemoryFolderAccessSchema = z.object({ roleIds: folderRoleIdsSchema.nullable() });
+
 export const MEMORY_BULK_LIMIT = 200;

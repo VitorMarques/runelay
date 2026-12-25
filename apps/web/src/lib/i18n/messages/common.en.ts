@@ -18,6 +18,5 @@ export const commonMessages: MessagesShape<typeof ptBR> = {
   },
   states: {
     loading: "Loading",
-    soon: "Soon",
   },
 };

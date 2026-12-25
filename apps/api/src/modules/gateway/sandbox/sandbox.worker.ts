@@ -5,6 +5,7 @@ import {
   newVariant,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
+  type QuickJSSyncVariant,
   RELEASE_SYNC,
 } from "quickjs-emscripten";
 import {
@@ -17,12 +18,19 @@ import type { ExecuteOutput } from "@/modules/gateway/types/gateway.types";
 import type {
   SandboxLimits,
   SandboxManifest,
+  SandboxOutcome,
   SandboxStop,
   SandboxToHost,
   SandboxToWorker,
 } from "@/modules/gateway/types/sandbox.types";
 
 declare const self: Worker;
+
+const WASM_PAGE_BYTES = 64 * 1024;
+const QUICKJS_INITIAL_PAGES = 256;
+const WASM_OVERHEAD_BYTES = 5 * 1024 * 1024;
+const WASM_HEADROOM_BYTES = 256 * 1024;
+const UNDESCRIBED_ERRORS = ["null", "Error: "];
 
 let quickjsModule: Promise<WebAssembly.Module> | undefined;
 
@@ -31,6 +39,27 @@ const compileQuickJS = () => {
     .arrayBuffer()
     .then((bytes) => WebAssembly.compile(bytes));
   return quickjsModule;
+};
+
+const CHECKED_VARIANT: QuickJSSyncVariant = {
+  ...RELEASE_SYNC,
+  importModuleLoader: async () => {
+    const imported = await RELEASE_SYNC.importModuleLoader();
+    const unwrapped = typeof imported === "function" ? imported : imported.default;
+    const load = typeof unwrapped === "function" ? unwrapped : unwrapped.default;
+    return async (options) => {
+      const module = await load(options);
+      const malloc = module._malloc;
+      module._malloc = (size) => {
+        const headroom = malloc(size + WASM_HEADROOM_BYTES);
+        if (headroom !== 0) module._free(headroom);
+        const pointer = malloc(size);
+        if (pointer === 0) throw new Error("out of memory");
+        return pointer;
+      };
+      return module;
+    };
+  },
 };
 
 const describeGuestError = (value: unknown) => {
@@ -55,14 +84,15 @@ const callHost = (source: string, name: string, args: string) => {
   return reply.promise;
 };
 
-const evaluate = async (
-  code: string,
-  manifest: SandboxManifest,
-  limits: SandboxLimits,
-): Promise<Result<ExecuteOutput>> => {
-  const quickjs = await newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmModule: compileQuickJS }));
+const evaluate = async (code: string, manifest: SandboxManifest, limits: SandboxLimits): Promise<SandboxOutcome> => {
+  const wasmMemory = new WebAssembly.Memory({
+    initial: QUICKJS_INITIAL_PAGES,
+    maximum: Math.max(QUICKJS_INITIAL_PAGES, Math.ceil((limits.memoryBytes + WASM_OVERHEAD_BYTES) / WASM_PAGE_BYTES)),
+  });
+  const quickjs = await newQuickJSWASMModule(newVariant(CHECKED_VARIANT, { wasmModule: compileQuickJS, wasmMemory }));
   const runtime = quickjs.newRuntime();
   const context = runtime.newContext();
+  runtime.newContext = () => context;
   const startedAt = performance.now();
   const logs: string[] = [];
   const pending = new Set<QuickJSDeferredPromise>();
@@ -72,6 +102,7 @@ const evaluate = async (
   let sliceStartedAt: number | null = null;
   let stop: SandboxStop | null = null;
   let finished = false;
+  let crashed = false;
 
   const finish = (result: Result<ExecuteOutput>) => {
     if (finished) return;
@@ -80,9 +111,10 @@ const evaluate = async (
   };
 
   const describeFailure = (message: string) => {
+    const exhausted = UNDESCRIBED_ERRORS.includes(message) && wasmMemory.buffer.byteLength > limits.memoryBytes;
     if (stop === "cpu") return SANDBOX_MESSAGES.cpu(limits);
     if (stop === "wall") return SANDBOX_MESSAGES.wall(limits);
-    if (/out of memory/i.test(message)) return SANDBOX_MESSAGES.memory(limits);
+    if (exhausted || /out of memory|out of bounds memory access/i.test(message)) return SANDBOX_MESSAGES.memory(limits);
     return message;
   };
 
@@ -100,6 +132,7 @@ const evaluate = async (
     try {
       slice();
     } catch (error) {
+      crashed = true;
       failWith(errorMessage(error));
     } finally {
       cpuUsedMs += performance.now() - sliceStartedAt;
@@ -134,6 +167,7 @@ const evaluate = async (
 
   let wallTimer: ReturnType<typeof setTimeout> | undefined;
   const hostHandles: QuickJSHandle[] = [];
+  let result: Result<ExecuteOutput>;
   try {
     const callHandle = context.newFunction("call", (sourceHandle, nameHandle, argsHandle) => {
       const source = context.getString(sourceHandle);
@@ -188,18 +222,22 @@ const evaluate = async (
       () => failWith(SANDBOX_MESSAGES.wall(limits)),
       Math.max(0, limits.wallMs - (performance.now() - startedAt)),
     );
-    return await outcome.promise;
+    result = await outcome.promise;
   } catch (error) {
-    return fail("EXECUTE_FAILED", describeFailure(errorMessage(error)));
-  } finally {
-    finished = true;
-    clearTimeout(wallTimer);
+    crashed = true;
+    result = fail("EXECUTE_FAILED", describeFailure(errorMessage(error)));
+  }
+  finished = true;
+  clearTimeout(wallTimer);
+  const teardown = attemptSync(() => {
     for (const handle of hostHandles) if (handle.alive) handle.dispose();
     for (const deferred of pending) deferred.dispose();
     pending.clear();
     if (context.alive) context.dispose();
     if (runtime.alive) runtime.dispose();
-  }
+  }, "EXECUTE_FAILED");
+  if (!teardown.error) return { result, healthy: !crashed };
+  return { result: result.error ? result : teardown, healthy: false };
 };
 
 self.onmessage = (event: MessageEvent<SandboxToWorker>) => {
@@ -212,7 +250,7 @@ self.onmessage = (event: MessageEvent<SandboxToWorker>) => {
   }
   replies.clear();
   evaluate(message.code, message.manifest, message.limits).then(
-    (result) => post({ type: "done", result }),
-    (error) => post({ type: "done", result: fail("EXECUTE_FAILED", errorMessage(error)) }),
+    (outcome) => post({ type: "done", ...outcome }),
+    (error) => post({ type: "done", result: fail("EXECUTE_FAILED", errorMessage(error)), healthy: false }),
   );
 };

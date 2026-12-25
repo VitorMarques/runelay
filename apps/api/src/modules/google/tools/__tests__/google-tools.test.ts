@@ -12,8 +12,8 @@ import {
 } from "@/modules/google/tools/gmail.tools";
 import { scopesFor } from "@/modules/google/utils/google-scopes";
 import { updateOAuth, upsertSource } from "@/modules/sources/repositories/source.repository";
+import { createAccount } from "../../../../../test/account-helpers";
 import { type FakeGoogle, startFakeGoogle } from "../../../../../test/google-helpers";
-import { signUp } from "../../../../../test/helpers";
 
 let google: FakeGoogle;
 let restore: () => void;
@@ -23,7 +23,7 @@ let close: () => Promise<void>;
 beforeAll(async () => {
   google = startFakeGoogle();
   restore = google.install();
-  const account = await signUp("Google Tools");
+  const account = await createAccount("Google Tools");
   const key = { organizationId: account.organizationId, name: "google" };
   upsertSource(account.organizationId, { name: "google", config: { kind: "google", services: GOOGLE_SERVICES } });
   updateOAuth(key, {

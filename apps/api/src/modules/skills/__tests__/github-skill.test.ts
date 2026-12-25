@@ -2,6 +2,7 @@ import { afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { GithubSkillCandidate, SkillInstallView, SkillView } from "@runelay/shared";
 import { env } from "@/config/env";
 import { consumeGithubQuota, resetGithubQuota } from "@/modules/skills/middlewares/github-rate-limit";
+import { createAccount } from "../../../../test/account-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { changeRole, createRole, joinTeam, memberIdOf } from "../../../../test/team-helpers";
 
@@ -49,6 +50,7 @@ const fakeGithub = ({
   commitStatus = 200,
   skillDocument = "---\nname: Review changes\ndescription: Review a pull request.\n---\n\nRead the diff.",
   authorizations = [] as (string | null)[],
+  readFile = undefined as ((path: string) => Promise<Response>) | undefined,
 } = {}) => {
   const urls: string[] = [];
   const spy = spyOn(globalThis, "fetch").mockImplementation(
@@ -66,6 +68,7 @@ const fakeGithub = ({
         }
         if (url.hostname === "raw.githubusercontent.com" && url.pathname.startsWith(`/${REPOSITORY}/${COMMIT}/`)) {
           const path = decodeURIComponent(url.pathname.slice(`/${REPOSITORY}/${COMMIT}/`.length));
+          if (readFile) return readFile(path);
           switch (path) {
             case "SKILL.md":
               return new Response("Root instructions");
@@ -129,7 +132,7 @@ test("installs the selected skill and its text assets into the authenticated org
   expect((await body(asset)).data).toEqual({ path: "references/pattern notes.md", content: "Reference content" });
   const duplicate = await install(REPOSITORY, "review");
   expect(duplicate.status).toBe(409);
-  const other = await signUp("Other Skills Owner");
+  const other = await createAccount("Other Skills Owner");
   expect((await call("/v1/skills/review", { cookie: other.cookie })).status).toBe(404);
 });
 
@@ -214,7 +217,7 @@ test("refuses oversized packages and downloads without writing a partial skill",
 
 test("installs many skills reading the tree once, and one failure does not stop the others", async () => {
   const urls = fakeGithub();
-  const owner = await signUp("Batch Owner");
+  const owner = await createAccount("Batch Owner");
   const installMany = (json: object) =>
     call("/v1/skills/github/install-many", { method: "POST", cookie: owner.cookie, json });
   expect((await installMany({ source: REPOSITORY, skills: [] })).status).toBe(400);
@@ -235,6 +238,107 @@ test("installs many skills reading the tree once, and one failure does not stop 
   expect(urls.filter((url) => url.startsWith("https://api.github.com/"))).toHaveLength(2);
   const installed = await body<SkillView>(await call("/v1/skills/review", { cookie: owner.cookie }));
   expect(installed.data?.visibility).toBe("private");
+});
+
+const SKILL_COUNT = 5;
+const ASSET_COUNT = 12;
+const POOL_SIZE = 16;
+
+const batchTree = (size = 20) =>
+  Array.from({ length: SKILL_COUNT }, (_, skill) => [
+    file(`batch/s${skill}/SKILL.md`),
+    ...Array.from({ length: ASSET_COUNT }, (_, asset) => file(`batch/s${skill}/f${asset}.md`, size)),
+  ]).flat();
+
+const installBatch = async (name: string) => {
+  const owner = await signUp(name);
+  const response = await call("/v1/skills/github/install-many", {
+    method: "POST",
+    cookie: owner.cookie,
+    json: { source: REPOSITORY, skills: Array.from({ length: SKILL_COUNT }, (_, skill) => `batch/s${skill}`) },
+  });
+  return { owner, data: (await body<SkillInstallView>(response)).data };
+};
+
+test("shares one bounded download pool across skills and keeps the requested order", async () => {
+  let active = 0;
+  let peak = 0;
+  const urls = fakeGithub({
+    tree: batchTree(),
+    readFile: async (path) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await Bun.sleep(path.includes("/s0/") ? 6 : 1);
+      active -= 1;
+      return new Response(path);
+    },
+  });
+  const { owner, data } = await installBatch("Pool Owner");
+  expect(data).toEqual({ installed: ["s0", "s1", "s2", "s3", "s4"], failed: [] });
+  expect(peak).toBe(POOL_SIZE);
+  expect(urls).toHaveLength(2 + SKILL_COUNT * (ASSET_COUNT + 1));
+  expect(new Set(urls).size).toBe(urls.length);
+  const asset = await call("/v1/skills/s3/files?path=f7.md", { cookie: owner.cookie });
+  expect((await body(asset)).data).toEqual({ path: "f7.md", content: "batch/s3/f7.md" });
+});
+
+test.each([403, 429])("stops asking GitHub for files after HTTP %d", async (status) => {
+  let requests = 0;
+  fakeGithub({
+    tree: batchTree(),
+    readFile: async (path) => {
+      requests += 1;
+      await Bun.sleep(1);
+      return path.endsWith("/SKILL.md") ? new Response(path) : new Response(null, { status });
+    },
+  });
+  const { data } = await installBatch(`Limited Owner ${status}`);
+  expect(data?.installed).toEqual([]);
+  expect(data?.failed).toEqual(
+    Array.from({ length: SKILL_COUNT }, (_, skill) => ({
+      path: `batch/s${skill}`,
+      code: "UPSTREAM_FAILED" as const,
+      message: `GitHub returned HTTP ${status}.`,
+    })),
+  );
+  expect(requests).toBeLessThanOrEqual(SKILL_COUNT + POOL_SIZE);
+});
+
+test("a missing file stops its own skill only", async () => {
+  const requested: string[] = [];
+  fakeGithub({
+    tree: [...Array.from({ length: 60 }, (_, asset) => file(`batch/s0/extra${asset}.md`)), ...batchTree()],
+    readFile: async (path) => {
+      requested.push(path);
+      await Bun.sleep(1);
+      return path === "batch/s0/extra0.md" ? new Response(null, { status: 404 }) : new Response(path);
+    },
+  });
+  const { data } = await installBatch("Missing File Owner");
+  expect(data?.installed).toEqual(["s1", "s2", "s3", "s4"]);
+  expect(data?.failed).toEqual([{ path: "batch/s0", code: "UPSTREAM_FAILED", message: "GitHub returned HTTP 404." }]);
+  expect(requested.filter((path) => path.startsWith("batch/s0/")).length).toBeLessThanOrEqual(2 * POOL_SIZE);
+});
+
+test("never downloads more than one package limit of skills at a time", async () => {
+  const pending = new Map<string, number>();
+  let peak = 0;
+  fakeGithub({
+    tree: [0, 1, 2, 3, 4].flatMap((skill) => [
+      file(`batch/s${skill}/SKILL.md`),
+      ...Array.from({ length: 50 }, (_, asset) => file(`batch/s${skill}/f${asset}.md`, 500_000)),
+    ]),
+    readFile: async (path) => {
+      const [, skill = ""] = path.split("/");
+      pending.set(skill, (pending.get(skill) ?? 51) - 1);
+      peak = Math.max(peak, [...pending.values()].filter((left) => left > 0).length);
+      await Bun.sleep(1);
+      return new Response(path);
+    },
+  });
+  const { data } = await installBatch("Large Owner");
+  expect(data?.installed).toHaveLength(SKILL_COUNT);
+  expect(peak).toBe(2);
 });
 
 test("reports a folder that cannot become a skill slug", async () => {

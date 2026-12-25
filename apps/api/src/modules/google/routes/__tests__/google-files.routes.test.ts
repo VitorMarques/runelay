@@ -6,8 +6,9 @@ import { signDriveLink, verifyDriveLink } from "@/modules/google/utils/drive-lin
 import { googleTransport } from "@/modules/google/utils/google-fetch";
 import { scopesFor } from "@/modules/google/utils/google-scopes";
 import { updateOAuth, updateSourceOwner, upsertSource } from "@/modules/sources/repositories/source.repository";
+import { createAccount } from "../../../../../test/account-helpers";
 import { type FakeGoogle, startFakeGoogle } from "../../../../../test/google-helpers";
-import { call, signUp, type TestAccount } from "../../../../../test/helpers";
+import { call, type TestAccount } from "../../../../../test/helpers";
 
 let google: FakeGoogle;
 let restore: () => void;
@@ -19,7 +20,7 @@ const pathOf = (url: string) => new URL(url).pathname;
 beforeAll(async () => {
   google = startFakeGoogle();
   restore = google.install();
-  account = await signUp("Drive Links");
+  account = await createAccount("Drive Links");
   upsertSource(account.organizationId, { name: "drive", config: { kind: "google", services: ["drive"] } });
   updateOAuth(key(), {
     tokens: { access_token: "drive-token", token_type: "Bearer" },
@@ -95,7 +96,7 @@ test("a link reports Google failures without leaking the file", async () => {
 });
 
 test("a link stops working when the source turns private to someone else or changes account", async () => {
-  const other = await signUp("Drive Other");
+  const other = await createAccount("Drive Other");
   updateOAuth(key(), { google: { scopes: scopesFor(["drive"]), email: "ana@example.com" } });
   const { url } = signDriveLink(key(), "v1", Date.now(), account.userId);
   expect((await call(pathOf(url))).status).toBe(200);

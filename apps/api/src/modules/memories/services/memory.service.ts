@@ -18,7 +18,10 @@ import type { AuthMethod } from "@/modules/auth/types/auth.types";
 import { searchContext } from "@/modules/context/services/context.service";
 import {
   FOLDER_AMBIGUOUS_MESSAGE,
+  MEMORY_MOVE_HIDES_MESSAGE,
+  MEMORY_MOVE_OPENS_MESSAGE,
   MEMORY_PIN_FORBIDDEN_MESSAGE,
+  MEMORY_SHARE_FOLDER_MESSAGE,
   SIMILAR_BODY_TERMS,
   SIMILAR_HINT,
   SIMILAR_LIMIT,
@@ -26,11 +29,15 @@ import {
 } from "@/modules/memories/constants/memory.constants";
 import {
   deleteMemoryRows,
+  describeAccessChange,
   findMemory,
+  findMissingImportFolder,
   insertMemory,
   memoryExists,
+  memoryInHiddenFolder,
   memoryQuota,
   moveMemoriesToFolder,
+  readMemoryBody,
   updateMemoriesOwner,
   updateMemoryRow,
   upsertMemories,
@@ -45,7 +52,7 @@ import type {
 import { ensureMemoryFolder, resolveMemoryFolder } from "@/modules/memory-folders/services/memory-folder.service";
 import { can, ensurePermission } from "@/modules/organizations/services/permission.service";
 import { importSizeQuota } from "@/shared/quota";
-import { allowPrivatize, canPrivatizeShared, ownerFor } from "@/shared/utils/visibility";
+import { allowPrivateImport, allowPrivatize, canPrivatizeShared, ownerFor } from "@/shared/utils/visibility";
 
 export {
   deleteMemoryRow as deleteMemory,
@@ -62,6 +69,25 @@ const allowPin = (organizationId: string, viewerId: string | null, pinned: boole
   return allowed.error ? allowed : ok(null);
 };
 
+const allowMove = (
+  organizationId: string,
+  slugs: string[],
+  folderId: string | null,
+  viewerId: string | null,
+  authMethod: AuthMethod,
+): Result<null> => {
+  const change = describeAccessChange(organizationId, slugs, folderId, viewerId);
+  if (change.error) return change;
+  if (change.data.hides) {
+    const allowed = ensurePermission(organizationId, viewerId, "memories.delete", MEMORY_MOVE_HIDES_MESSAGE);
+    if (allowed.error) return allowed;
+  }
+  if (!change.data.opens) return ok(null);
+  if (authMethod !== "session") return fail("FORBIDDEN", MEMORY_MOVE_OPENS_MESSAGE);
+  const allowed = ensurePermission(organizationId, viewerId, "roles.manage", MEMORY_MOVE_OPENS_MESSAGE);
+  return allowed.error ? allowed : ok(null);
+};
+
 export const createMemory = (
   organizationId: string,
   input: CreateMemoryInput,
@@ -70,7 +96,7 @@ export const createMemory = (
 ): Result<MemoryView> => {
   const pinAllowed = allowPin(organizationId, viewerId, input.pinned || undefined);
   if (pinAllowed.error) return pinAllowed;
-  const folder = ensureMemoryFolder(organizationId, input.folderId);
+  const folder = ensureMemoryFolder(organizationId, input.folderId, viewerId);
   if (folder.error) return folder;
   const created = insertMemory(organizationId, input, createdAt, ownerFor(input.visibility, viewerId) ?? null);
   return created.error ? created : findMemory(organizationId, input.slug, viewerId);
@@ -81,6 +107,7 @@ export const updateMemory = (
   slug: string,
   input: UpdateMemoryInput,
   viewerId: string | null = null,
+  authMethod: AuthMethod = "api_key",
 ): Result<MemoryView> => {
   const pinAllowed = allowPin(organizationId, viewerId, input.pinned);
   if (pinAllowed.error) return pinAllowed;
@@ -88,8 +115,17 @@ export const updateMemory = (
     findMemory(organizationId, slug, viewerId),
   );
   if (allowed.error) return allowed;
-  const folder = ensureMemoryFolder(organizationId, input.folderId);
+  const folder = ensureMemoryFolder(organizationId, input.folderId, viewerId);
   if (folder.error) return folder;
+  if (input.folderId !== undefined && input.visibility !== "private") {
+    const moved = allowMove(organizationId, [slug], input.folderId, viewerId, authMethod);
+    if (moved.error) return moved;
+  }
+  if (input.visibility === "shared" && input.folderId === undefined) {
+    const hidden = memoryInHiddenFolder(organizationId, slug, viewerId);
+    if (hidden.error) return hidden;
+    if (hidden.data) return fail("MEMORY_FOLDER_NOT_FOUND", MEMORY_SHARE_FOLDER_MESSAGE);
+  }
   const updated = updateMemoryRow(organizationId, slug, input, viewerId);
   return updated.error ? updated : findMemory(organizationId, slug, viewerId);
 };
@@ -98,9 +134,12 @@ export const moveMemories = (
   organizationId: string,
   input: BulkMemoryFolderInput,
   viewerId: string | null = null,
+  authMethod: AuthMethod = "api_key",
 ): Result<BulkUpdateView> => {
-  const folder = ensureMemoryFolder(organizationId, input.folderId);
+  const folder = ensureMemoryFolder(organizationId, input.folderId, viewerId);
   if (folder.error) return folder;
+  const allowed = allowMove(organizationId, input.slugs, input.folderId, viewerId, authMethod);
+  if (allowed.error) return allowed;
   const moved = moveMemoriesToFolder(organizationId, input, viewerId);
   return moved.error ? moved : ok({ updated: moved.data });
 };
@@ -130,10 +169,11 @@ export const deleteMemories = (
 export const folderIdOf = (
   organizationId: string,
   { folder, folderId }: Pick<MemoryWriteInput, "folder" | "folderId">,
+  viewerId: string | null = null,
 ): Result<string | null | undefined> => {
   if (folder === undefined) return ok(folderId);
   if (folderId !== undefined) return fail("INVALID_INPUT", FOLDER_AMBIGUOUS_MESSAGE);
-  const resolved = resolveMemoryFolder(organizationId, folder);
+  const resolved = resolveMemoryFolder(organizationId, folder, viewerId);
   return resolved.error ? resolved : ok(resolved.data.id);
 };
 
@@ -158,12 +198,13 @@ export const writeMemory = (
   input: MemoryWriteInput,
   createdAt?: string,
   viewerId: string | null = null,
+  knownExists?: boolean,
 ): Result<MemoryWriteView> => {
   const { slug, folder: _folder, ...rest } = input;
-  const folderId = folderIdOf(organizationId, input);
+  const folderId = folderIdOf(organizationId, input, viewerId);
   if (folderId.error) return folderId;
   const fields = { ...rest, folderId: folderId.data };
-  const exists = memoryExists(organizationId, slug, viewerId);
+  const exists = knownExists === undefined ? memoryExists(organizationId, slug, viewerId) : ok(knownExists);
   if (exists.error) return exists;
   if (exists.data) {
     const updated = updateMemory(organizationId, slug, fields, viewerId);
@@ -201,15 +242,14 @@ const importMemoryItem = (
     return { slug: item.slug, status: "failed", error: parsed.error.issues.map((issue) => issue.message).join("; ") };
   }
   const { createdAt, ...input } = parsed.data;
-  const existing = findMemory(organizationId, input.slug, viewerId);
-  if (existing.data?.body === input.body) return { slug: input.slug, status: "skipped" };
-  if (existing.error && existing.error.code !== "MEMORY_NOT_FOUND") {
-    return { slug: input.slug, status: "failed", error: existing.error.message };
-  }
-  const written = writeMemory(organizationId, input, createdAt, viewerId);
+  const stored = readMemoryBody(organizationId, input.slug, viewerId);
+  if (stored.error) return { slug: input.slug, status: "failed", error: stored.error.message };
+  if (stored.data === input.body) return { slug: input.slug, status: "skipped" };
+  const exists = stored.data !== null;
+  const written = writeMemory(organizationId, input, createdAt, viewerId, exists);
   if (written.error) return { slug: input.slug, status: "failed", error: written.error.message };
   const { similar } = written.data;
-  return { slug: input.slug, status: existing.data ? "updated" : "created", ...(similar ? { similar } : {}) };
+  return { slug: input.slug, status: exists ? "updated" : "created", ...(similar ? { similar } : {}) };
 };
 
 export const importMemoryItems = (
@@ -241,6 +281,12 @@ export const importMemories = (
 ) => {
   const size = importSizeQuota(memories.length);
   if (size.error) return size;
+  const allowed = allowPrivateImport(memories, viewerId);
+  if (allowed.error) return allowed;
+  const missingFolder = findMissingImportFolder(organizationId, memories, viewerId);
+  if (missingFolder.error) return missingFolder;
+  const folder = ensureMemoryFolder(organizationId, missingFolder.data, viewerId);
+  if (folder.error) return folder;
   const quota = memoryQuota(
     organizationId,
     memories.map(({ slug }) => slug),

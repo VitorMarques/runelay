@@ -11,9 +11,10 @@ import {
 } from "@/modules/context/constants/context.constants";
 import { pinnedInstructions, searchContext } from "@/modules/context/services/context.service";
 import { moveMemories, writeMemory } from "@/modules/memories/services/memory.service";
+import { createAccount } from "../../../../test/account-helpers";
 import { withQueryFault } from "../../../../test/db-fault-helpers";
 import { connectGateway, textOf } from "../../../../test/gateway-helpers";
-import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
+import { body, call, createApiKey, type TestAccount } from "../../../../test/helpers";
 import { withEnv } from "../../../../test/sources-helpers";
 
 let owner: TestAccount;
@@ -33,7 +34,7 @@ let restoreExecute: () => void;
 
 beforeAll(async () => {
   restoreExecute = withEnv("RUNELAY_ENABLE_EXECUTE", false);
-  owner = await signUp("Folder Context");
+  owner = await createAccount("Folder Context");
   ops = await post<MemoryFolderView>("/v1/memory-folders", { name: "Ops", color: "orange" });
   deploys = await post<MemoryFolderView>("/v1/memory-folders", { name: "Deploys", color: "red", parentId: ops.id });
   await post("/v1/memory-folders", { name: "Empty", color: "gray" });
@@ -105,6 +106,14 @@ describe("search_context by folder", () => {
     ]);
   });
 
+  test("lists a parent folder with its subfolders, pinned first, without another organization's folder", async () => {
+    const parent = searchContext(owner.organizationId, { query: "*", folder: ops.id, limit: 10 });
+    expect(parent.data?.[0]?.slug).toBe("golden-ops");
+    expect(parent.data?.map((hit) => hit.slug).sort()).toEqual(["friday-deploy", "golden-ops", "ops-runbook"]);
+    const other = await createAccount("Other Folder Context");
+    expect(searchContext(other.organizationId, { query: "*", folder: ops.id, limit: 10 }).error).not.toBeNull();
+  });
+
   test("returns nothing for skills in a folder and errors for an unknown folder", async () => {
     expect(
       searchContext(owner.organizationId, { query: "garnet", kind: "skill", folder: "Ops", limit: 5 }).data,
@@ -127,7 +136,7 @@ describe("brief and instructions grouped by folder", () => {
   });
 
   test("each folder gets a share of the budget so the first one cannot hide the others", async () => {
-    const crowded = await signUp("Crowded Folders");
+    const crowded = await createAccount("Crowded Folders");
     const create = async (name: string) =>
       (
         await body<MemoryFolderView>(

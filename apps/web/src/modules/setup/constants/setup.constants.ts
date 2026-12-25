@@ -28,8 +28,6 @@ export const SETUP_STEPS: SetupStepDefinition[] = [
 
 export const DESKTOP_VARIANT_STEPS: SetupStepId[] = ["agents", "accounts"];
 
-export const SETUP_COMMAND = (origin: string) => `npx -y runelay setup ${origin}`;
-
 export const AGENT_POLL_MS = 3000;
 
 export const AGENT_KEY_SEPARATOR = " · ";

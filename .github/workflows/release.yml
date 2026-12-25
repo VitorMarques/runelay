@@ -12,6 +12,10 @@ on:
         description: "Also move the latest image tag to this version"
         type: boolean
         default: false
+      local_mac:
+        description: "Build macOS locally and publish later with the local mac workflow"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event_name == 'workflow_dispatch'
         with:
           persist-credentials: false
       - name: Create the tag
@@ -128,15 +133,10 @@ jobs:
   desktop:
     needs: tag
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            target: mac
-          - os: ubuntu-latest
-            target: linux
-          - os: windows-latest
-            target: win
-    runs-on: ${{ matrix.os }}
+        target: ${{ fromJSON(inputs.local_mac && '["linux","win"]' || '["mac","linux","win"]') }}
+    runs-on: ${{ matrix.target == 'mac' && 'macos-latest' || matrix.target == 'win' && 'windows-latest' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -162,6 +162,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-${{ matrix.target }}
+          compression-level: 0
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.zip
@@ -173,6 +174,7 @@ jobs:
 
   release:
     needs: [image, desktop]
+    if: ${{ !inputs.local_mac }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -192,21 +194,16 @@ jobs:
       - name: Sign the update manifest
         env:
           RUNELAY_UPDATE_SIGNING_KEY: ${{ secrets.RUNELAY_UPDATE_SIGNING_KEY }}
-        run: |
-          node desktop/scripts/sign-update-manifest.js dist/desktop
-          test -s dist/desktop/SHA256SUMS && test -s dist/desktop/SHA256SUMS.sig
-          for file in runelay-mac-arm64.zip runelay-mac-x64.zip runelay-win-x64.exe runelay-linux-x86_64.AppImage runelay-linux-arm64.AppImage; do
-            grep -q "  $file\$" dist/desktop/SHA256SUMS || { echo "SHA256SUMS does not list $file"; exit 1; }
-          done
-          for file in latest-mac.yml latest-linux.yml latest-linux-arm64.yml latest.yml; do
-            test -s "dist/desktop/$file" || { echo "missing $file"; exit 1; }
-          done
-          grep -q "runelay-mac-arm64.zip" dist/desktop/latest-mac.yml && grep -q "runelay-mac-x64.zip" dist/desktop/latest-mac.yml
+        run: node desktop/scripts/sign-update-manifest.js dist/desktop
+      - name: Install Bun for release verification
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: Verify signed installers and update metadata
+        run: bun desktop/scripts/verify-release.js dist/desktop "$TAG"
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sed "s#ghcr.io/andsu-dev/runelay#ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/runelay#" deploy/compose.yaml > compose.yaml
+          sed "s#ghcr.io/[^/]*/runelay:#ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/runelay:#" deploy/compose.yaml > compose.yaml
           awk -v tag="## $TAG" '$0 == tag {found=1; next} /^## / && found {exit} found' CHANGELOG.md > release-notes.md
           gh release create "$TAG" deploy/install.sh compose.yaml dist/desktop/* \
             --title "runelay $TAG" --notes-file release-notes.md --verify-tag

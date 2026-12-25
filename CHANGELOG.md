@@ -2,9 +2,86 @@
 
 ## Unreleased
 
+### Desktop
+
+- The app recognizes the organization of an agent key again, so replacing a key with another one from the same organization no longer warns about a switch. A page that is not a runelay response no longer counts as a valid key, and the agent check reports the server as unreachable instead of passing.
+- "Switch server" shows the servers you already saved. They were listed but stayed hidden.
+- When a remote server goes down and comes back within about 15 seconds, the app reloads almost as soon as the server answers instead of waiting up to 8 seconds.
+- With a slow remote server the window appears after 1 second instead of only when the page is ready. If the server accepts the connection and does not answer within 30 seconds, the app tries again and then shows the usual "Couldn't reach the server" message.
+- Skill sync groups uploads by size as well as count. A skill larger than 25 MB is sent on its own, so servers with a higher import limit accept it. If the server refuses its size, the tray names the skill and it is only tried again after it changes, while the other skills keep syncing.
+- On Linux, skill sync notices changes in nested folders, including folders created or renamed while the app is open.
+
+### Teams
+
+- Teams are back in the self-hosted edition: the Team menu, members, invite links, built-in and custom roles, and the `/v1/organizations/members`, `/v1/organizations/invitations`, `/v1/organizations/roles` and `/v1/invitations` endpoints.
+- An invite bound to an email opens sign-up for that address when `ALLOW_SIGNUP` is off, as long as the person who created it can still invite and the server admin belongs to that organization. The panel says when an invite only works for people who already have an account.
+- When the member list fails to load, the page shows the error and a "Try again" button that keeps the search and filter. The member search uses at most the first 120 characters.
+- Signing in opens the newest team you joined instead of your empty personal organization, and `runelay login` shows which organization the computer will use.
+- An invite opened in the wrong account shows the signed-in email and lets you use another account.
+- If your active organization changes, for example because you were removed from a team, the panel reloads and refuses a save meant for the previous one.
+- New built-in role Viewer: it reads the panel and connects agents, but changes nothing and its agents only run read-only connector tools.
+- New permission `connections.write`: running connector tools that are not read-only. Owner, Admin and Member have it, and every existing custom role receives it on upgrade, so nobody loses access.
+- API keys without an owner can only run read-only connector tools. Create a new key to run the others. On upgrade, an old key without an owner goes to the organization's only member; in a team with more people it stays without an owner.
+- Deleting a custom role that someone holds, or that a pending invite uses, requires the permissions of the Member role those people fall back to.
+
 ### Connectors
 
 - Tools of a remote or local MCP server that answer outside their own output schema, such as Google Search Console, return the data instead of failing with "Structured content does not match the tool's output schema".
+- `execute` no longer fails with an internal `Aborted(...)` error when a connector returns a few MB of data. Results that fit in the memory limit are returned, and larger ones get the message about the limit.
+- Searching tools waits at most 5 seconds for a connector that is still opening. It keeps opening in the background and shows up in a later search, so one stuck connector no longer holds the others for a minute or more. Opening a remote or local MCP connector now gives up after 2 minutes.
+- Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
+- Saving a connector in "Settings" keeps the query parameters of an OpenAPI connection and the exact arguments of a local command, including empty ones and those with spaces. The command field accepts quotes, and an unclosed quote shows an error instead of being saved.
+- Importing a client config file no longer skips servers that only have "executor" as part of the name or address, like `task-executor`. The runelay gateway itself is still skipped, now also under its old name `runeley`.
+- Installing a connector that needs sign-in opens the sign-in in the current tab when the browser blocks the new one. Before, the panel said it was installed without asking you to sign in.
+- The connector catalog opens right away with the list already on the server and updates the community list in the background, so a slow or unreachable runelay.cloud no longer holds it. Searching still waits for the updated list.
+
+### Command line
+
+- A `runelay login` approved in the browser but not picked up by the terminal before its 5-minute code expires now has to be started again. Before, the approved login could still be picked up after that.
+
+### Activity
+
+- The Activity page has a "Usage" view: calls, error rate, estimated tokens and last use of each agent, with period, search and sort. People who manage members can also see it by member; everyone else sees only their own usage.
+- Estimated tokens count the text runelay sent back to the agent, starting with this version. They do not include the conversation with the model.
+- When none of a row's calls are visible to you and the activity is not yours, its tokens show a dash. When only some calls are visible, the estimate still covers all of them, including private ones.
+- Issuing an agent key again keeps that agent's usage in one row.
+- The columns of the Usage table sort it: calls, error rate, tokens and last use.
+- The slug of a deleted private memory or skill no longer shows up in the activity of teammates.
+- `GET /v1/activity/usage` returns the same numbers in pages.
+
+### Panel
+
+- Changing the theme and the language in quick succession applies and saves both, and going back to the previous language right away is respected.
+- With reduced motion on, the login art stays still without redrawing every frame, and it follows a change of that setting without a reload.
+- The panel opens much faster on slow connections: the first load asks for about 20 script files instead of about 150.
+
+### Memory
+
+- The context brief stays within 12,000 characters with many pinned rules. When they do not fit, some rules show only name and slug, then the last ones are left out, and a line says how to read them all. Pin fewer rules or shorten descriptions to keep them whole.
+- A root memory folder can be restricted to some roles, from the folder dialog or with `PATCH /v1/memory-folders/:id/access`. People without one of those roles, and their agents, no longer see the folder, its subfolders, its memories or their activity. Owner and Admin always see everything.
+- Creating a restricted folder from the panel, or with `POST /v1/memory-folders/restricted`, applies the roles in the same write: the folder is never visible to the whole team, and a failure creates nothing.
+- Moving a team memory between folders with different access follows the access it changes: hiding it from a role requires permission to delete memories, and showing it to more roles requires managing roles, from the panel. A bulk move is applied in full or not at all.
+- `POST /v1/memories/import` and `POST /v1/skills/import` keep a new private item private to the person who imports it, and memories keep their folder. An import with a private item and no identified owner, or with a new memory in a folder that does not exist or that you cannot see, is refused in full. A private item never overwrites a shared one with the same slug: it is listed in `skipped`.
+- The memory graph and the memory health list open much faster on slow connections: the server now sends them compressed, about 8 to 10 times smaller.
+
+### Skills
+
+- Importing or syncing a `SKILL.md` no longer cuts the frontmatter at a line that only starts with `---`, such as `---note: text`.
+- A skill added from a file as private is private from the first save, and no longer needs permission to delete skills. The panel uses the new `POST /v1/skills/upload/private`; on an older server it fails without saving anything.
+- Adding skills from a GitHub link is up to four times faster: files of all chosen skills download together, up to 16 at a time. When GitHub answers that the limit was reached, runelay stops asking for more files.
+
+### Policies
+
+- Editing a tool policy keeps the quotes of a condition value that is itself quoted text, so saving without changes no longer alters which calls the policy matches.
+
+### Search fields
+
+- Leaving a page or switching tabs right after typing no longer runs the old search, and the field follows the active search when it changes elsewhere.
+
+### Self-hosting
+
+- `.env.example` starts with only `PUBLIC_URL` and `RUNELAY_SECRET` to fill in. The optional setup and updater tokens are now commented out, because leaving them blank stopped the server from starting.
+- When another process, such as a backup, holds the database for a moment, runelay waits up to 100 ms for it. Before, a valid API key got a 401, saving failed with a 500 and the call was missing from the activity.
 
 ## v1.3.9
 

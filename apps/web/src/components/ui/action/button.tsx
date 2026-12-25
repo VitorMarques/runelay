@@ -47,7 +47,6 @@ const spinner = (
 interface ButtonProps extends ComponentProps<"button">, VariantProps<typeof buttonVariants> {
   loading?: boolean;
   loadingText?: ReactNode;
-  slowText?: ReactNode;
   cue?: SoundName | false;
 }
 
@@ -57,7 +56,6 @@ export function Button({
   size,
   loading = false,
   loadingText,
-  slowText,
   cue,
   disabled,
   children,
@@ -86,18 +84,10 @@ export function Button({
           >
             {children}
           </span>
-          <span
-            className={cn(CELL, "tabular-nums", !loading && "invisible", loading && slowText && "button-label-now")}
-          >
+          <span className={cn(CELL, "tabular-nums", !loading && "invisible")}>
             {spinner}
             {loadingText && <span className="truncate">{loadingText}</span>}
           </span>
-          {slowText && (
-            <span className={cn(CELL, loading ? "button-label-slow" : "invisible")}>
-              {spinner}
-              <span className="truncate">{slowText}</span>
-            </span>
-          )}
         </span>
       ) : (
         children

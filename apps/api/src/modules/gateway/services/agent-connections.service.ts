@@ -14,6 +14,7 @@ import { env } from "@/config/env";
 import { RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
 import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
 import { installCatalogItem, listCatalog } from "@/modules/catalog/services/catalog.service";
+import { refreshCommunityCatalog } from "@/modules/catalog/services/community-catalog.service";
 import { listSourceTools } from "@/modules/connectors/services/connection.service";
 import { CODEMODE_MESSAGES, READ_SECRET_TOOL } from "@/modules/gateway/constants/codemode.constants";
 import type { GatewayCaller } from "@/modules/gateway/types/gateway.types";
@@ -30,6 +31,7 @@ const agentActor = ({ viewerId }: GatewayCaller): SourceActor => ({ authMethod: 
 export const authorizeUrlOf = (name: string) => `${env.PUBLIC_URL}${OAUTH_DONE_PATH}/${encodeURIComponent(name)}`;
 
 export const searchCatalog = async (organizationId: string, query?: string): Promise<Result<CatalogMatchView[]>> => {
+  await refreshCommunityCatalog();
   const listed = await listCatalog(organizationId, query);
   if (listed.error) return listed;
   const matches = listed.data.sections.flatMap((section) =>
@@ -54,13 +56,14 @@ const connectionOutcome = async (organizationId: string, view: SourceView): Prom
   return ok({ status: "connected", name, tools: tools.data?.map((tool) => tool.name) ?? [] });
 };
 
-const readSecretRef = ({ organizationId, apiKeyId }: GatewayCaller, secret: string): Result<string> => {
+const readSecretRef = ({ organizationId, apiKeyId, viewerId }: GatewayCaller, secret: string): Result<string> => {
   if (!apiKeyId) return fail("FORBIDDEN", CODEMODE_MESSAGES.connectionSecretNeedsKey);
   const startedAt = performance.now();
   const read = readGrantedSecret(organizationId, apiKeyId, secret);
   recordToolCall({
     organizationId,
     apiKeyId,
+    callerUserId: viewerId,
     source: RESERVED_SOURCES.runelay,
     tool: `${READ_SECRET_TOOL}:${secret}`,
     ok: Boolean(read.data),

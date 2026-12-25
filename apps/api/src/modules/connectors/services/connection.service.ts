@@ -1,27 +1,33 @@
 import { fail, ok, type Result } from "@runelay/shared";
+import { instanceAdminBelongsTo } from "@/modules/auth/repositories/membership.repository";
 import { connectMcpRemote, connectStdio } from "@/modules/connectors/clients/mcp.client";
 import { connectOpenApi } from "@/modules/connectors/clients/openapi.client";
-import { RECONNECT_COOLDOWN_MS } from "@/modules/connectors/constants/connector.constants";
+import { RECONNECT_COOLDOWN_MS, SEARCH_CONNECT_WAIT_MS } from "@/modules/connectors/constants/connector.constants";
 import type { Connection, Tool } from "@/modules/connectors/types/connector.types";
 import { connectGoogle } from "@/modules/google/clients/google.client";
+import { STDIO_FORBIDDEN_MESSAGE } from "@/modules/sources/constants/source-policy.constants";
 import {
   findSource,
   isSourceHidden,
-  listSources,
+  listEnabledSources,
   updateStatus,
 } from "@/modules/sources/repositories/source.repository";
 import type { Source, SourceKey } from "@/modules/sources/types/source.types";
 import { clearToolCache } from "@/modules/tool-cache/services/tool-cache.service";
 
 const live = new Map<string, Connection>();
-const opening = new Map<string, Promise<Result<Connection>>>();
+const opening = new Map<string, { startedAt: number; result: Promise<Result<Connection>> }>();
 const failures = new Map<string, { until: number; result: Result<Connection> }>();
 
 const liveKey = ({ organizationId, name }: SourceKey) => `${organizationId}/${name}`;
 
-const open = (source: Source): Promise<Result<Connection>> => {
+const open = async (source: Source): Promise<Result<Connection>> => {
   if (source.config.kind === "openapi") return connectOpenApi(source, source.config);
-  if (source.config.kind === "stdio") return connectStdio(source, source.config);
+  if (source.config.kind === "stdio") {
+    return instanceAdminBelongsTo(source.organizationId)
+      ? connectStdio(source, source.config)
+      : fail("FORBIDDEN", STDIO_FORBIDDEN_MESSAGE);
+  }
   if (source.config.kind === "google") return connectGoogle(source, source.config);
   return connectMcpRemote(source, source.config);
 };
@@ -76,24 +82,43 @@ const connectOnDemand = (key: SourceKey): Promise<Result<Connection>> => {
   const id = liveKey(key);
   const failure = failures.get(id);
   if (failure && failure.until > Date.now()) return Promise.resolve(failure.result);
-  const pending = opening.get(id) ?? connectSource(key).finally(() => opening.delete(id));
+  const pending = opening.get(id) ?? {
+    startedAt: performance.now(),
+    result: connectSource(key).finally(() => opening.delete(id)),
+  };
   opening.set(id, pending);
-  return pending;
+  return pending.result;
+};
+
+export const withinSearchWait = async <T>(key: SourceKey, result: Promise<Result<T>>): Promise<Result<T>> => {
+  const pending = opening.get(liveKey(key));
+  if (!pending) return result;
+  const expired = Promise.withResolvers<Result<T>>();
+  const timer = setTimeout(
+    () => expired.resolve(fail("CONNECTION_FAILED")),
+    Math.max(0, pending.startedAt + SEARCH_CONNECT_WAIT_MS - performance.now()),
+  );
+  try {
+    return await Promise.race([result, expired.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export const listLiveTools = async (
   organizationId: string,
   viewerId: string | null = null,
 ): Promise<Result<Tool[]>> => {
-  const sources = listSources(organizationId, viewerId);
+  const sources = listEnabledSources(organizationId, viewerId);
   if (sources.error) return sources;
-  const enabled = sources.data.filter((source) => source.enabled);
-  await Promise.all(
-    enabled
+  const connections = await Promise.all(
+    sources.data
       .filter((source) => !live.has(liveKey(source)) && source.status !== "needs_auth")
-      .map((source) => connectOnDemand(source)),
+      .map((source) => withinSearchWait(source, connectOnDemand(source))),
   );
-  return ok(enabled.flatMap((source) => live.get(liveKey(source))?.tools ?? []));
+  const unreadable = connections.find(({ error }) => error?.code === "STORAGE_FAILED");
+  if (unreadable?.error) return unreadable;
+  return ok(sources.data.flatMap((source) => live.get(liveKey(source))?.tools ?? []));
 };
 
 const disabledSource = (name: string) => fail("TOOL_NOT_FOUND", `A conexão "${name}" está desativada.`);

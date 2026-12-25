@@ -14,6 +14,8 @@ import { memoriesRoutes } from "@/modules/memories/routes/memories.routes";
 import { memoryFoldersRoutes } from "@/modules/memory-folders/routes/memory-folders.routes";
 import { oauthRoutes } from "@/modules/oauth/routes/oauth.routes";
 import { meRoutes, organizationsRoutes } from "@/modules/organizations/routes/organizations.routes";
+import { rolesRoutes } from "@/modules/organizations/routes/role.routes";
+import { invitationsRoutes, membersRoutes, teamInvitationsRoutes } from "@/modules/organizations/routes/team.routes";
 import { approvalsRoutes } from "@/modules/policies/routes/approvals.routes";
 import { policiesRoutes } from "@/modules/policies/routes/policies.routes";
 import { secretsRoutes } from "@/modules/secrets/routes/secrets.routes";
@@ -31,7 +33,11 @@ import { securityHeaders } from "@/shared/middlewares/security-headers";
 const v1 = new Hono()
   .route("/", authRoutes)
   .route("/me", meRoutes)
+  .route("/organizations/members", membersRoutes)
+  .route("/organizations/invitations", teamInvitationsRoutes)
+  .route("/organizations/roles", rolesRoutes)
   .route("/organizations", organizationsRoutes)
+  .route("/invitations", invitationsRoutes)
   .route("/sources", sourcesRoutes)
   .route("/catalog", catalogRoutes)
   .route("/api-keys", apiKeysRoutes)

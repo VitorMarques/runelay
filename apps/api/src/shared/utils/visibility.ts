@@ -23,6 +23,11 @@ export const allowVisibility = async (
   return viewerId ? ok(null) : fail("FORBIDDEN", PRIVATE_OWNER_REQUIRED_MESSAGE);
 };
 
+export const allowPrivateImport = (items: { visibility?: Visibility }[], viewerId: string | null): Result<null> => {
+  if (viewerId || items.every(({ visibility }) => visibility !== "private")) return ok(null);
+  return fail("FORBIDDEN", PRIVATE_OWNER_REQUIRED_MESSAGE);
+};
+
 export const canPrivatizeShared = (
   organizationId: string,
   viewerId: string | null,

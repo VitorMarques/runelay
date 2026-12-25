@@ -31,8 +31,15 @@ export const SANDBOX_PRELUDE = `(call, log, manifestText) => {
     const clean = name.replace(/[^A-Za-z0-9_$]/g, "_");
     return /^[0-9]/.test(clean) ? "_" + clean : clean || "_";
   };
+  const parse = (text) => {
+    try {
+      return JSON.parse(text);
+    } catch (error) {
+      throw error ?? new Error("out of memory");
+    }
+  };
   const invoke = (source, name) => async (args) =>
-    JSON.parse(await call(source, name, String(JSON.stringify(args === undefined ? {} : args))));
+    parse(await call(source, name, String(JSON.stringify(args === undefined ? {} : args))));
   const skipped = new Set(["then", "toJSON", "toString", "valueOf", "constructor"]);
   const lazy = (source) =>
     new Proxy(Object.freeze({}), {

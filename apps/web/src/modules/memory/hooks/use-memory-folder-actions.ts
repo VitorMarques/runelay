@@ -1,17 +1,43 @@
-import type { CreateMemoryFolderInput, MemoryFolderView, UpdateMemoryFolderInput } from "@runelay/shared";
+import type { CreateMemoryFolderInput, MemoryFolderView } from "@runelay/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { translate, translateError } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import {
   createMemoryFolder,
+  createRestrictedMemoryFolder,
   deleteMemoryFolder,
   memoryFoldersQuery,
   updateMemoryFolder,
+  updateMemoryFolderAccess,
 } from "@/modules/memory/api/memory-folders.api";
+import { FOLDER_ACCESS_ERROR_MS } from "@/modules/memory/constants/memory-folder.constants";
+import { MemoryFolderAccessError } from "@/modules/memory/utils/memory-folder-access-error";
+import {
+  applyFolderChange,
+  inheritedRoleIds,
+  type MemoryFolderChange,
+  putFolder,
+} from "@/modules/memory/utils/memory-folders";
 
 const DRAFT_PREFIX = "draft:";
 
 export const isDraftFolder = (id: string) => id.startsWith(DRAFT_PREFIX);
+
+interface CreateFolderInput {
+  input: CreateMemoryFolderInput;
+  roleIds?: string[] | null;
+}
+
+const createWithAccess = ({ input, roleIds }: CreateFolderInput) =>
+  roleIds ? createRestrictedMemoryFolder({ ...input, roleIds }) : createMemoryFolder(input);
+
+const updateWithAccess = async ({ id, input, roleIds }: MemoryFolderChange) => {
+  const folder = input && (await updateMemoryFolder(id, input));
+  if (roleIds === undefined) return;
+  await updateMemoryFolderAccess(id, { roleIds }).catch((error: unknown) => {
+    throw folder ? new MemoryFolderAccessError(folder, error) : error;
+  });
+};
 
 export const useMemoryFolderActions = () => {
   const queryClient = useQueryClient();
@@ -25,8 +51,21 @@ export const useMemoryFolderActions = () => {
   };
 
   const rollback = (error: Error, previous: MemoryFolderView[] | undefined) => {
-    if (previous) queryClient.setQueryData(key, previous);
-    toast(translateError(error), "error");
+    if (!(error instanceof MemoryFolderAccessError)) {
+      if (previous) queryClient.setQueryData(key, previous);
+      toast(translateError(error), "error");
+      return;
+    }
+    const { folder, reason } = error;
+    if (previous) queryClient.setQueryData(key, putFolder(previous, folder));
+    toast(
+      translate(folder.roleIds ? "memory.folders.access.unchanged" : "memory.folders.access.stillOpen", {
+        name: folder.name,
+        reason: translateError(reason),
+      }),
+      "error",
+      FOLDER_ACCESS_ERROR_MS,
+    );
   };
 
   const refresh = () => {
@@ -34,9 +73,14 @@ export const useMemoryFolderActions = () => {
     queryClient.invalidateQueries({ queryKey: ["memories", "graph"] });
   };
 
+  const refreshContents = () => {
+    queryClient.invalidateQueries({ queryKey: ["memories", "list"] });
+    queryClient.invalidateQueries({ queryKey: ["memories", "detail"] });
+  };
+
   const create = useMutation({
-    mutationFn: createMemoryFolder,
-    onMutate: (input: CreateMemoryFolderInput) =>
+    mutationFn: createWithAccess,
+    onMutate: ({ input, roleIds }) =>
       patch((folders) => [
         ...folders,
         {
@@ -46,6 +90,7 @@ export const useMemoryFolderActions = () => {
           parentId: input.parentId ?? null,
           position: folders.length,
           memoryCount: 0,
+          roleIds: input.parentId ? inheritedRoleIds(folders, input.parentId) : (roleIds ?? null),
         },
       ]),
     onSuccess: (folder) => toast(translate("memory.folders.created", { name: folder.name })),
@@ -54,12 +99,14 @@ export const useMemoryFolderActions = () => {
   });
 
   const update = useMutation({
-    mutationFn: ({ id, input }: { id: string; input: UpdateMemoryFolderInput }) => updateMemoryFolder(id, input),
-    onMutate: ({ id, input }) =>
-      patch((folders) => folders.map((folder) => (folder.id === id ? { ...folder, ...input } : folder))),
+    mutationFn: updateWithAccess,
+    onMutate: (change) => patch((folders) => applyFolderChange(folders, change)),
     onSuccess: () => toast(translate("memory.folders.saved")),
-    onError: (error, _input, previous) => rollback(error, previous),
-    onSettled: refresh,
+    onError: (error, _change, previous) => rollback(error, previous),
+    onSettled: () => {
+      refresh();
+      refreshContents();
+    },
   });
 
   const remove = useMutation({
@@ -74,8 +121,7 @@ export const useMemoryFolderActions = () => {
     onError: (error, _folder, previous) => rollback(error, previous),
     onSettled: () => {
       refresh();
-      queryClient.invalidateQueries({ queryKey: ["memories", "list"] });
-      queryClient.invalidateQueries({ queryKey: ["memories", "detail"] });
+      refreshContents();
     },
   });
 

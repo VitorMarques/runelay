@@ -29,9 +29,6 @@ interface DialogProps {
   onOpenAutoFocus?: (event: Event) => void;
 }
 
-export const DialogTitle = DialogPrimitive.Title;
-export const DialogDescription = DialogPrimitive.Description;
-
 export function Dialog({
   open,
   onOpenChange,

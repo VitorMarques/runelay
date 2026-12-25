@@ -1,9 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { ImportView, OAuthStartView, SourcesSummaryView, SourceView } from "@runelay/shared";
 import { db } from "@/db/connection";
+import { ensurePersonalOrganization } from "@/modules/auth/repositories/membership.repository";
 import { scopesFor } from "@/modules/google/utils/google-scopes";
-import { findSource, updateOAuth } from "@/modules/sources/repositories/source.repository";
-import { body, call, createApiKey, signUp, type TestAccount } from "../../../../../test/helpers";
+import { STDIO_FORBIDDEN_MESSAGE } from "@/modules/sources/constants/source-policy.constants";
+import { findSource, updateOAuth, upsertSource } from "@/modules/sources/repositories/source.repository";
+import { createAccount } from "../../../../../test/account-helpers";
+import { setActiveOrganization } from "../../../../../test/auth-helpers";
+import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../../test/helpers";
 import {
   closedUrl,
   FAKE_ACCESS_TOKEN,
@@ -12,6 +16,7 @@ import {
   startFakeMcp,
   withEnv,
 } from "../../../../../test/sources-helpers";
+import { joinTeam } from "../../../../../test/team-helpers";
 
 let account: TestAccount;
 let apiKey: string;
@@ -21,6 +26,7 @@ const restores: (() => void)[] = [];
 
 beforeAll(async () => {
   restores.push(withEnv("RUNELAY_ALLOW_PRIVATE_URLS", true));
+  resetDatabase();
   account = await signUp("Sources Owner");
   apiKey = (await createApiKey(account, "sources")).key;
   open = startFakeMcp();
@@ -34,7 +40,11 @@ afterAll(() => {
 });
 
 const create = (name: string, config: Record<string, unknown>, auth: { cookie?: string; bearer?: string } = {}) =>
-  call("/v1/sources", { method: "POST", json: { name, config }, ...(auth.bearer ? auth : { cookie: account.cookie }) });
+  call("/v1/sources", {
+    method: "POST",
+    json: { name, config },
+    ...(auth.bearer || auth.cookie ? auth : { cookie: account.cookie }),
+  });
 
 describe("create and read", () => {
   test("creates an mcp source that connects and lists its tools", async () => {
@@ -109,7 +119,7 @@ describe("create and read", () => {
   });
 
   test("summary of an empty organization is zero", async () => {
-    const other = await signUp("Empty");
+    const other = await createAccount("Empty");
     const { data } = await body<SourcesSummaryView>(await call("/v1/sources/summary", { cookie: other.cookie }));
     expect(data).toEqual({ total: 0, tools: 0, attention: 0 });
   });
@@ -145,6 +155,53 @@ describe("policy", () => {
       expect(data.status).toBe("error");
       const redacted = await body<SourceView>(await call("/v1/sources/cmd_local", { bearer: apiKey }));
       expect(redacted.data.config).toMatchObject({ env: { SECRET: "••••••" } });
+    } finally {
+      restore();
+    }
+  });
+
+  test("refuses stdio sources from a viewer acting in their own organization", async () => {
+    const restore = withEnv("RUNELAY_ENABLE_STDIO", true);
+    try {
+      const { userId, cookie } = await joinTeam(account, "Viewer", "viewer");
+      const organizationId = ensurePersonalOrganization(userId).data ?? "";
+      setActiveOrganization(userId, organizationId);
+      const config = { kind: "stdio" as const, command: "echo", args: [], env: {} };
+      const refused = await create("own_cmd", config, { cookie });
+      expect(refused.status).toBe(403);
+      expect((await body(refused)).error?.message).toBe(STDIO_FORBIDDEN_MESSAGE);
+      const imported = await call("/v1/sources/import", {
+        method: "POST",
+        cookie,
+        json: { sources: [{ name: "imported_own", config }] },
+      });
+      expect((await body<ImportView>(imported)).data.skipped).toEqual([
+        { name: "imported_own", reason: STDIO_FORBIDDEN_MESSAGE },
+      ]);
+      upsertSource(organizationId, { name: "stored_cmd", config });
+      const edited = await call("/v1/sources/stored_cmd", { method: "PATCH", cookie, json: { config } });
+      expect(edited.status).toBe(403);
+      const started = [
+        await call("/v1/sources/stored_cmd", { method: "PATCH", cookie, json: { enabled: true } }),
+        await call("/v1/sources/stored_cmd/test", { method: "POST", cookie }),
+      ];
+      for (const response of started) {
+        expect((await body<SourceView>(response)).data).toMatchObject({
+          status: "error",
+          error: STDIO_FORBIDDEN_MESSAGE,
+        });
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  test("refuses stdio sources from another admin of the team", async () => {
+    const restore = withEnv("RUNELAY_ENABLE_STDIO", true);
+    try {
+      const admin = await joinTeam(account, "Team Admin", "admin");
+      const response = await create("admin_cmd", { kind: "stdio", command: "echo" }, { cookie: admin.cookie });
+      expect(response.status).toBe(403);
     } finally {
       restore();
     }

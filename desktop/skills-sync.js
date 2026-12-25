@@ -1,10 +1,18 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { join, relative, sep } from "node:path";
 
 const DEBOUNCE_MS = 5_000;
 const RETRY_MS = 60_000;
 const PUSH_TIMEOUT_MS = 30_000;
+const SIZE_CHECK_TIMEOUT_MS = 5_000;
 const BATCH_SIZE = 20;
+const PAYLOAD_TARGET_BYTES = 25 * 1024 * 1024;
+const PAYLOAD_PREFIX = '{"skills":[';
+const PAYLOAD_SUFFIX = "]}";
+const PAYLOAD_ENVELOPE_BYTES = PAYLOAD_PREFIX.length + PAYLOAD_SUFFIX.length;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
 const ENTRY_FILE = "SKILL.md";
 const MARKER_FILES = [".runelay", ".runelay-cloud"];
 const FILE_MAX_BYTES = 200 * 1024;
@@ -12,6 +20,7 @@ const FILES_MAX = 200;
 const LIMITS = { name: 200, description: 2000, body: 200_000, filePath: 300 };
 const SLUG_PATTERN = /^[a-z0-9]+(?:[-:][a-z0-9]+)*$/;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", ".venv", "__pycache__", "dist", "build"]);
+const WATCHED_FOLDERS_MAX = 1_000;
 const isHidden = (name) => name.startsWith(".");
 const BINARY_EXTENSIONS =
   /\.(png|jpe?g|gif|webp|ico|icns|pdf|zip|gz|tgz|tar|woff2?|ttf|otf|mp3|mp4|mov|wav|webm|sqlite|db|wasm|so|dylib|exe|bin|psd|fig|sketch|heic|pyc|class|jar|DS_Store)$/i;
@@ -55,7 +64,7 @@ const readBlock = (lines, start, style) => {
 };
 
 export const splitFrontmatter = (text) => {
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---[^\S\n]*(?:\n|$)/);
   if (!match) return { meta: {}, body: text };
   const lines = match[1].split(/\r?\n/);
   const meta = {};
@@ -80,24 +89,26 @@ export const splitFrontmatter = (text) => {
   return { meta, body: text.slice(match[0].length) };
 };
 
-const isTextFile = (path, size) => {
-  if (size > FILE_MAX_BYTES || BINARY_EXTENSIONS.test(path)) return false;
-  return !readFileSync(path).subarray(0, 8000).includes(0);
-};
-
-const collectFiles = (root, directory, mtimes) =>
-  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+const collectFiles = (root, directory, files, latestMtime) => {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (SKIPPED_DIRECTORIES.has(entry.name) || isHidden(entry.name)) continue;
     const path = join(directory, entry.name);
-    if (SKIPPED_DIRECTORIES.has(entry.name) || isHidden(entry.name)) return [];
     const stats = lstatSync(path, { throwIfNoEntry: false });
-    if (!stats || stats.isSymbolicLink()) return [];
-    if (stats.isDirectory()) return collectFiles(root, path, mtimes);
+    if (!stats || stats.isSymbolicLink()) continue;
+    if (stats.isDirectory()) {
+      latestMtime = collectFiles(root, path, files, latestMtime);
+      continue;
+    }
+    if (!stats.isFile() || stats.size > FILE_MAX_BYTES || BINARY_EXTENSIONS.test(path)) continue;
     const relativePath = relative(root, path).split(sep).join("/");
-    if (relativePath === ENTRY_FILE || relativePath.length > LIMITS.filePath) return [];
-    if (!stats.isFile() || !isTextFile(path, stats.size)) return [];
-    mtimes.push(stats.mtimeMs);
-    return [{ path: relativePath, content: readFileSync(path, "utf8") }];
-  });
+    if (relativePath === ENTRY_FILE || relativePath.length > LIMITS.filePath) continue;
+    const bytes = readFileSync(path);
+    if (bytes.subarray(0, 8000).includes(0)) continue;
+    latestMtime = Math.max(latestMtime, stats.mtimeMs);
+    if (files.length < FILES_MAX) files.push({ path: relativePath, content: bytes.toString("utf8") });
+  }
+  return latestMtime;
+};
 
 const isEntryInside = (root, entry) => {
   if (lstatSync(entry).isSymbolicLink() && !realpathSync(entry).startsWith(`${realpathSync(root)}${sep}`)) return false;
@@ -111,9 +122,10 @@ export const readSkill = (directory, name) => {
   if (!isEntryInside(root, entry)) return null;
   const slug = toSlug(name);
   if (!slug || slug.length > 120 || !SLUG_PATTERN.test(slug)) return null;
-  const mtimes = [statSync(entry).mtimeMs];
+  const entryMtime = statSync(entry).mtimeMs;
   const { meta, body } = splitFrontmatter(readFileSync(entry, "utf8"));
-  const files = collectFiles(root, root, mtimes).slice(0, FILES_MAX);
+  const files = [];
+  const latestMtime = collectFiles(root, root, files, entryMtime);
   const text = (value) => (typeof value === "string" ? value.trim() : "");
   return {
     slug,
@@ -122,21 +134,75 @@ export const readSkill = (directory, name) => {
     body: body.trim().slice(0, LIMITS.body),
     enabled: true,
     files,
-    updatedAt: new Date(Math.max(...mtimes)).toISOString(),
+    updatedAt: new Date(latestMtime).toISOString(),
   };
 };
 
-const pushBatch = async ({ url, apiKey }, skills) => {
-  const response = await fetch(`${url}/v1/skills/import`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ skills }),
-    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+export const encodeSkill = (skill) => {
+  const json = JSON.stringify(skill);
+  return { slug: skill.slug, json, bytes: Buffer.byteLength(json) };
+};
+
+export const encodePayload = (items) => `${PAYLOAD_PREFIX}${items.map(({ json }) => json).join(",")}${PAYLOAD_SUFFIX}`;
+
+export const packBatches = (items, targetBytes = PAYLOAD_TARGET_BYTES) => {
+  const fits = ({ bytes }) => PAYLOAD_ENVELOPE_BYTES + bytes <= targetBytes;
+  const batches = [];
+  let total = 0;
+  for (const item of [...items.filter(fits), ...items.filter((item) => !fits(item))]) {
+    const current = batches.at(-1);
+    if (current && current.length < BATCH_SIZE && total + 1 + item.bytes <= targetBytes) {
+      current.push(item);
+      total += 1 + item.bytes;
+      continue;
+    }
+    batches.push([item]);
+    total = PAYLOAD_ENVELOPE_BYTES + item.bytes;
+  }
+  return batches;
+};
+
+const isSizeRefused = (url, headers, bytes) =>
+  new Promise((resolve) => {
+    const open = url.startsWith("https:") ? httpsRequest : httpRequest;
+    const request = open(url, {
+      method: "POST",
+      agent: false,
+      headers: { ...headers, "content-length": bytes },
+      signal: AbortSignal.timeout(SIZE_CHECK_TIMEOUT_MS),
+    });
+    const finish = (refused) => {
+      resolve(refused);
+      request.destroy();
+    };
+    request.on("response", ({ statusCode }) => finish(statusCode === HTTP_PAYLOAD_TOO_LARGE));
+    request.on("error", () => finish(false));
+    request.flushHeaders();
   });
+
+const pushBatch = async ({ url, apiKey }, items) => {
+  const target = `${url}/v1/skills/import`;
+  const headers = { "content-type": "application/json", authorization: `Bearer ${apiKey}` };
+  const body = encodePayload(items);
+  const signal = AbortSignal.timeout(PUSH_TIMEOUT_MS);
+  const response = await fetch(target, { method: "POST", headers, body, signal }).catch(async (error) => {
+    if (await isSizeRefused(target, headers, Buffer.byteLength(body))) return null;
+    throw error;
+  });
+  if (!response || response.status === HTTP_PAYLOAD_TOO_LARGE) return false;
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload || payload.error) {
     throw new Error(payload?.error?.message ?? `${url} respondeu HTTP ${response.status}`);
   }
+  return true;
+};
+
+const pushItems = async (connection, items, { onSent, onTooLarge }) => {
+  if (await pushBatch(connection, items)) return items.forEach(onSent);
+  if (items.length === 1) return onTooLarge(items[0]);
+  const middle = Math.ceil(items.length / 2);
+  await pushItems(connection, items.slice(0, middle), { onSent, onTooLarge });
+  await pushItems(connection, items.slice(middle), { onSent, onTooLarge });
 };
 
 const visibleSegments = (file) => {
@@ -144,28 +210,87 @@ const visibleSegments = (file) => {
   return segments.some(isHidden) ? null : segments;
 };
 
-const watchDirectory = (directory, onChange) => {
-  if (process.platform !== "linux") {
-    return [
-      watch(directory, { recursive: true }, (_event, file) => {
-        const segments = file && visibleSegments(file);
-        if (segments?.length) onChange(segments[0]);
-      }),
-    ];
-  }
-  const watchers = [watch(directory, (_event, file) => file && !isHidden(String(file)) && onChange(String(file)))];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isDirectory() || isHidden(entry.name) || SKIPPED_DIRECTORIES.has(entry.name)) continue;
-    watchers.push(watch(join(directory, entry.name), (_event, file) => (!file || !isHidden(String(file))) && onChange(entry.name)));
-  }
-  return watchers;
+const isDirectory = (path) => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+
+const watchFolders = (root, onChange, log) => {
+  const watchers = new Map();
+  let limited = false;
+
+  const reportLimit = (reason) => {
+    if (!limited) log(`skills: nem todas as subpastas de ${root} serão observadas: ${reason}`);
+    limited = true;
+  };
+
+  const unwatchTree = (path) => {
+    for (const [folder, watcher] of watchers) {
+      if (folder !== path && !folder.startsWith(`${path}${sep}`)) continue;
+      watcher.close();
+      watchers.delete(folder);
+    }
+  };
+
+  const watchFolder = (folder, skill) => {
+    const watcher = watch(folder, (event, file) => {
+      const name = file && String(file);
+      if (name && isHidden(name)) return;
+      if (skill ?? name) onChange(skill ?? name);
+      if (event !== "rename" || !name || SKIPPED_DIRECTORIES.has(name)) return;
+      const path = join(folder, name);
+      unwatchTree(path);
+      watchQueue([{ folder: path, skill: skill ?? name, topLevel: !skill }]);
+    });
+    watcher.on("error", (error) => log(`skills: erro ao observar ${folder}: ${error.message}`));
+    watchers.set(folder, watcher);
+  };
+
+  const subfolders = (folder, skill) =>
+    readdirSync(folder, { withFileTypes: true })
+      .filter(({ name }) => !isHidden(name) && !SKIPPED_DIRECTORIES.has(name))
+      .filter((entry) => entry.isDirectory())
+      .map(({ name }) => ({ folder: join(folder, name), skill: skill ?? name, topLevel: !skill }));
+
+  const watchQueue = (queue) => {
+    for (const { folder, skill, topLevel } of queue) {
+      if (watchers.has(folder)) continue;
+      if (watchers.size >= WATCHED_FOLDERS_MAX && !topLevel) {
+        reportLimit(`limite de ${WATCHED_FOLDERS_MAX} pastas`);
+        continue;
+      }
+      try {
+        if (!isDirectory(folder)) continue;
+        watchFolder(folder, skill);
+        queue.push(...subfolders(folder, skill));
+      } catch (error) {
+        if (error.code !== "ENOENT") reportLimit(error.message);
+      }
+    }
+  };
+
+  watchFolder(root);
+  watchQueue(subfolders(root));
+  return {
+    close: () => {
+      for (const watcher of watchers.values()) watcher.close();
+      watchers.clear();
+    },
+  };
 };
 
-export const createSkillSync = ({ directories, connection, onStatus, log }) => {
+export const watchDirectory = (directory, onChange, log) => {
+  if (process.platform === "linux") return watchFolders(directory, onChange, log);
+  const watcher = watch(directory, { recursive: true }, (_event, file) => {
+    const segments = file && visibleSegments(file);
+    if (segments?.length) onChange(segments[0]);
+  });
+  return watcher.on("error", (error) => log(`skills: erro ao observar: ${error.message}`));
+};
+
+export const createSkillSync = ({ directories, connection, onStatus, log, targetBytes }) => {
   let watchers = [];
   let pending = new Map();
   let timer = null;
   let syncing = false;
+  const tooLarge = new Map();
 
   const schedule = (delay) => {
     clearTimeout(timer);
@@ -185,19 +310,41 @@ export const createSkillSync = ({ directories, connection, onStatus, log }) => {
     syncing = true;
     const batch = pending;
     pending = new Map();
+    const hadTooLarge = tooLarge.size > 0;
+    let sent = 0;
+    const onSent = ({ key }) => {
+      batch.delete(key);
+      sent += 1;
+    };
+    const onTooLarge = ({ key, slug, bytes }) => {
+      batch.delete(key);
+      tooLarge.set(key, slug);
+      log(
+        `skills: "${slug}" gera um envio de ${bytes} bytes, acima do limite do servidor. Reduza os anexos para sincronizar.`,
+      );
+    };
     try {
-      const skills = [...batch.values()].flatMap(({ directory, name }) => {
+      const items = [...batch].flatMap(([key, { directory, name }]) => {
         try {
-          return readSkill(directory, name) ?? [];
+          const skill = readSkill(directory, name);
+          tooLarge.delete(key);
+          if (skill) return { key, ...encodeSkill(skill) };
+          batch.delete(key);
+          return [];
         } catch (error) {
           log(`skills: não consegui ler ${join(directory, name)}: ${error instanceof Error ? error.message : error}`);
           return [];
         }
       });
-      for (let index = 0; index < skills.length; index += BATCH_SIZE) {
-        await pushBatch(connection, skills.slice(index, index + BATCH_SIZE));
+      for (const group of packBatches(items, targetBytes)) {
+        await pushItems(connection, group, { onSent, onTooLarge });
       }
-      if (skills.length > 0) onStatus({ ok: true, at: new Date(), count: skills.length });
+      if (tooLarge.size > 0) {
+        const slugs = [...new Set(tooLarge.values())];
+        const message = `Skills grandes demais para sincronizar: ${slugs.join(", ")}. Reduza os anexos.`;
+        return onStatus({ ok: false, at: new Date(), message, tooLarge: slugs });
+      }
+      if (sent > 0 || hadTooLarge) onStatus({ ok: true, at: new Date(), count: sent });
     } catch (error) {
       for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
       const message = error instanceof Error ? error.message : String(error);
@@ -214,12 +361,11 @@ export const createSkillSync = ({ directories, connection, onStatus, log }) => {
     for (const directory of directories) {
       if (!existsSync(directory)) continue;
       try {
-        watchers.push(...watchDirectory(directory, (name) => queue(directory, name)));
+        watchers.push(watchDirectory(directory, (name) => queue(directory, name), log));
       } catch (error) {
         log(`skills: não consegui observar ${directory}: ${error instanceof Error ? error.message : error}`);
       }
     }
-    for (const watcher of watchers) watcher.on("error", (error) => log(`skills: erro ao observar: ${error.message}`));
   };
 
   const stop = () => {

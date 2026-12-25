@@ -7,3 +7,7 @@ export const OPENAPI_VERBS: HttpVerb[] = ["get", "post", "put", "patch", "delete
 export const ERROR_BODY_PREVIEW = 500;
 
 export const RECONNECT_COOLDOWN_MS = 30_000;
+
+export const SEARCH_CONNECT_WAIT_MS = 5_000;
+
+export const CONNECT_TIMEOUT_MS = 120_000;

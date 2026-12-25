@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { env } from "@/config/env";
 import { connectMcpRemote, connectStdio, loadConnection } from "@/modules/connectors/clients/mcp.client";
@@ -133,6 +134,80 @@ describe("connectMcpRemote", () => {
     expect(result.error?.code).toBe("CONNECTION_FAILED");
     expect(result.error?.message).toContain("Streamable HTTP error");
   });
+
+  test.each([
+    ["/sse-locked", "NEEDS_AUTH"],
+    ["/sse-dropped", "CONNECTION_FAILED"],
+  ] as const)("closes the failed SSE fallback on %s and keeps %s when closing also fails", async (path, code) => {
+    const closeTransport = SSEClientTransport.prototype.close;
+    const close = spyOn(SSEClientTransport.prototype, "close").mockImplementation(async function (
+      this: SSEClientTransport,
+    ) {
+      await closeTransport.call(this);
+      throw new Error("close failed");
+    });
+    try {
+      const result = await remote(path);
+      expect(result.error?.code).toBe(code);
+      expect(result.error?.message).not.toContain("close failed");
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      close.mockRestore();
+    }
+  });
+});
+
+describe("connection deadline", () => {
+  const connectUntilDeadline = async (answer: (request: Request, expire: () => Response) => Promise<Response>) => {
+    const startTimer = globalThis.setTimeout;
+    let runDeadline = () => {};
+    const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
+      if ((delay ?? 0) > 60_000) runDeadline = run;
+      return startTimer(run, delay);
+    }) as typeof setTimeout);
+    const closed = Promise.withResolvers<void>();
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) =>
+        answer(request, () => {
+          request.signal.addEventListener("abort", () => closed.resolve());
+          startTimer(() => runDeadline(), 0);
+          return new Response(new ReadableStream({ start: (stream) => stream.enqueue(": open\n\n") }), {
+            headers: { "content-type": "text/event-stream" },
+          });
+        }),
+    });
+    try {
+      const url = `http://127.0.0.1:${server.port}/mcp`;
+      const result = await connectMcpRemote(key, { kind: "mcp", url, headers: {} });
+      await closed.promise;
+      return result;
+    } finally {
+      timers.mockRestore();
+      server.stop(true);
+    }
+  };
+
+  test("gives up and closes the stream when the SSE fallback never sends its endpoint", async () => {
+    const result = await connectUntilDeadline(async (request, expire) =>
+      request.method === "POST" ? new Response("bad", { status: 502 }) : expire(),
+    );
+    expect(result.error?.code).toBe("CONNECTION_FAILED");
+    expect(result.error?.message).toContain("Streamable HTTP error");
+  });
+
+  test("gives up and closes the client when the server never answers tools/list", async () => {
+    const result = await connectUntilDeadline(async (request, expire) => {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const isList = (await request.clone().text()).includes('"method":"tools/list"');
+      return isList ? expire() : fetch(upstream.url("/mcp"), request);
+    });
+    expect(result.error).toMatchObject({
+      code: "CONNECTION_FAILED",
+      message: "A conexão demorou demais para abrir.",
+    });
+  });
 });
 
 describe("loadConnection session renewal", () => {
@@ -204,6 +279,34 @@ describe("loadConnection session renewal", () => {
     dial.resolve(fresh.client);
     expect((await call).error?.code).toBe("TOOL_FAILED");
     expect(fresh.state.closed).toBe(true);
+  });
+
+  test.each([1, 2])("closes the client once and keeps the discovery error when page %i fails", async (failingPage) => {
+    let pages = 0;
+    let closes = 0;
+    const { client } = fakeClient(answer);
+    const listTools = client.listTools.bind(client);
+    client.listTools = async () => {
+      pages += 1;
+      if (pages === failingPage) throw new Error("discovery failed");
+      return { ...(await listTools()), nextCursor: "next" };
+    };
+    client.close = async () => {
+      closes += 1;
+      throw new Error("close failed");
+    };
+    const loaded = await loadConnection(client, "fake");
+    expect(loaded.error).toMatchObject({ code: "CONNECTION_FAILED", message: "discovery failed" });
+    expect(pages).toBe(failingPage);
+    expect(closes).toBe(1);
+  });
+
+  test("keeps the client open after a successful discovery", async () => {
+    const { client, state } = fakeClient(answer);
+    const connected = await load(client, async () => fakeClient(answer).client);
+    expect(state.closed).toBe(false);
+    await connected.close();
+    expect(state.closed).toBe(true);
   });
 });
 

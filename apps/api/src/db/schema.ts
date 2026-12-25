@@ -246,4 +246,33 @@ export const MIGRATIONS = [
   )`,
   "CREATE INDEX IF NOT EXISTS tool_cache_source ON tool_cache (organization_id, source)",
   "CREATE INDEX IF NOT EXISTS tool_cache_expires ON tool_cache (organization_id, expires_at)",
+  `UPDATE organization_roles SET permissions = json_insert(permissions, '$[#]', 'connections.write')
+   WHERE CASE WHEN json_valid(permissions) THEN json_type(permissions) = 'array'
+     AND NOT EXISTS (SELECT 1 FROM json_each(organization_roles.permissions) WHERE value = 'connections.write')
+     ELSE 0 END`,
+  "ALTER TABLE tool_calls ADD COLUMN caller_user_id TEXT",
+  `UPDATE tool_calls SET caller_user_id = (
+    SELECT o.user_id FROM api_key_owners o
+    WHERE o.key_id = tool_calls.api_key_id AND o.organization_id = tool_calls.organization_id
+  ) WHERE api_key_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS agent_output_usage (
+    organization_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    api_key_id TEXT NOT NULL DEFAULT '',
+    user_id TEXT NOT NULL DEFAULT '',
+    responses INTEGER NOT NULL DEFAULT 0,
+    chars INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (organization_id, day, api_key_id, user_id)
+  )`,
+  "ALTER TABLE memory_folders ADD COLUMN role_ids TEXT",
+  "ALTER TABLE tool_calls ADD COLUMN folder_id TEXT",
+  "ALTER TABLE tool_calls ADD COLUMN private_owner_id TEXT",
+  `UPDATE tool_calls SET private_owner_id = CASE source
+     WHEN 'memories' THEN (SELECT m.owner_user_id FROM memories m
+       WHERE m.organization_id = tool_calls.organization_id AND m.slug = tool_calls.tool)
+     ELSE (SELECT s.owner_user_id FROM skills s
+       WHERE s.organization_id = tool_calls.organization_id AND s.slug = tool_calls.tool) END
+   WHERE source IN ('memories', 'skills')`,
+  "CREATE INDEX IF NOT EXISTS memories_pinned ON memories (organization_id, name, folder_id) WHERE pinned = 1",
+  "CREATE INDEX IF NOT EXISTS tool_cache_created ON tool_cache (organization_id, created_at)",
 ];

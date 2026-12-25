@@ -17,7 +17,7 @@ import {
 import { z } from "zod";
 import { env } from "@/config/env";
 import { RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
-import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
+import { recordToolCall, trackedItemOf } from "@/modules/activity/repositories/activity.repository";
 import { findTool } from "@/modules/connectors/services/connection.service";
 import { pinnedInstructions, searchContextWithBodies } from "@/modules/context/services/context.service";
 import { EXECUTE_WRITE_INTRO } from "@/modules/gateway/constants/codemode.constants";
@@ -52,42 +52,58 @@ export const createGatewayServer = (caller: GatewayCaller) => {
   const { organizationId, viewerId } = caller;
   const codeMode = env.RUNELAY_ENABLE_EXECUTE;
   const lead = codeMode ? GATEWAY_INSTRUCTIONS : LEGACY_GATEWAY_INSTRUCTIONS;
-  const pinned = pinnedInstructions(organizationId, GATEWAY_INSTRUCTIONS_MAX_CHARS - lead.length - 2, viewerId);
-  const instructions = [lead, pinned.data ?? ""].filter(Boolean).join("\n\n");
-  const server = new McpServer(GATEWAY_INFO, { instructions });
+  const server = new McpServer(GATEWAY_INFO);
+  let instructions: string | undefined;
+  Object.defineProperty(server.server, "_instructions", {
+    get: () => {
+      if (instructions === undefined) {
+        const budget = GATEWAY_INSTRUCTIONS_MAX_CHARS - lead.length - 2;
+        const pinned = pinnedInstructions(organizationId, budget, viewerId);
+        instructions = [lead, pinned.data ?? ""].filter(Boolean).join("\n\n");
+      }
+      return instructions;
+    },
+  });
 
   if (codeMode) {
-    const description = executeDescription(caller);
+    let description: string | undefined;
+    const describe = () => {
+      description ??= executeDescription(caller);
+      return description;
+    };
     const codeSchema = z.string().max(EXECUTE_CODE_MAX_CHARS);
-    server.registerTool(
+    const execute = server.registerTool(
       "execute",
       {
-        description,
         inputSchema: { code: codeSchema },
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       },
       async ({ code }) => toToolResponse(await runCode(caller, code)),
     );
-    server.registerTool(
+    const executeWrite = server.registerTool(
       "execute_write",
       {
-        description: `${EXECUTE_WRITE_INTRO}\n\n${description}`,
         inputSchema: { code: codeSchema },
         annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       },
       async ({ code }) => toToolResponse(await runCode(caller, code, { allowWrites: true })),
     );
+    Object.defineProperty(execute, "description", { get: describe });
+    Object.defineProperty(executeWrite, "description", { get: () => `${EXECUTE_WRITE_INTRO}\n\n${describe()}` });
     return server;
   }
 
   const track = async (source: string, tool: string, run: () => CallToolResult | Promise<CallToolResult>) => {
+    const itemBefore = trackedItemOf(organizationId, source, tool);
     const startedAt = performance.now();
     const response = await run();
     recordToolCall({
       organizationId,
       apiKeyId: caller.apiKeyId,
+      callerUserId: viewerId,
       source,
       tool,
+      itemBefore,
       ok: !response.isError,
       durationMs: performance.now() - startedAt,
     });

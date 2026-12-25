@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:t
 import type { MemoryGraphView } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { describeGraph } from "@/modules/memories/repositories/memory.repository";
+import { createAccount } from "../../../../test/account-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 
 let owner: TestAccount;
@@ -14,7 +15,7 @@ const create = (account: TestAccount, json: Record<string, unknown>) =>
 beforeAll(async () => {
   resetDatabase();
   owner = await signUp("Graph Owner");
-  stranger = await signUp("Graph Stranger");
+  stranger = await createAccount("Graph Stranger");
   ownerKey = (await createApiKey(owner)).key;
   await create(owner, { slug: "hub", name: "Hub", type: "project", body: "[[leaf-a]] [[leaf-b]] [[ghost]]" });
   await create(owner, { slug: "leaf-a", name: "Leaf A", type: "reference", body: "[[hub]]", pinned: true });
@@ -72,5 +73,49 @@ describe("memory graph route", () => {
       throw new Error("disk on fire");
     });
     expect(describeGraph(owner.organizationId).error?.code).toBe("STORAGE_FAILED");
+  });
+});
+
+describe("memory graph and health compression", () => {
+  const paths = ["/v1/memories/graph", "/v1/memories/health?days=30"];
+  const gzip = { "accept-encoding": "gzip" };
+
+  test.each(paths)("%s answers the same body with and without gzip", async (path) => {
+    const plain = await call(path, { cookie: owner.cookie });
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(plain.headers.get("vary")).toBe("Accept-Encoding");
+    const zipped = await call(path, { cookie: owner.cookie, headers: gzip });
+    expect(zipped.status).toBe(200);
+    expect(zipped.headers.get("content-encoding")).toBe("gzip");
+    expect(new TextDecoder().decode(Bun.gunzipSync(await zipped.arrayBuffer()))).toBe(await plain.text());
+    const refused = await call(path, { cookie: owner.cookie, headers: { "accept-encoding": "gzip;q=0" } });
+    expect(refused.headers.get("content-encoding")).toBeNull();
+    const head = await call(path, { method: "HEAD", cookie: owner.cookie, headers: gzip });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+  });
+
+  test("keeps request errors and every other route uncompressed", async () => {
+    for (const path of paths) {
+      const anonymous = await call(path, { headers: gzip });
+      expect(anonymous.status).toBe(401);
+      expect(anonymous.headers.get("content-encoding")).toBeNull();
+    }
+    const invalid = await call("/v1/memories/health?days=x", { cookie: owner.cookie, headers: gzip });
+    expect(invalid.status).toBe(400);
+    expect(invalid.headers.get("content-encoding")).toBeNull();
+    for (const path of [
+      "/memories",
+      "/memories/hub",
+      "/api-keys",
+      "/secrets",
+      "/sources",
+      "/me",
+      "/auth/get-session",
+    ]) {
+      const response = await call(`/v1${path}`, { cookie: owner.cookie, headers: gzip });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-encoding")).toBeNull();
+    }
   });
 });

@@ -4,8 +4,9 @@ import { connectSource, disconnectSource, findTool } from "@/modules/connectors/
 import { connectGoogle } from "@/modules/google/clients/google.client";
 import { scopesFor } from "@/modules/google/utils/google-scopes";
 import { findSourceView, updateOAuth, upsertSource } from "@/modules/sources/repositories/source.repository";
+import { createAccount } from "../../../../../test/account-helpers";
 import { type FakeGoogle, startFakeGoogle } from "../../../../../test/google-helpers";
-import { signUp, type TestAccount } from "../../../../../test/helpers";
+import type { TestAccount } from "../../../../../test/helpers";
 
 const CONFIG: GoogleConfig = { kind: "google", services: ["calendar", "docs", "gmail"] };
 
@@ -24,7 +25,7 @@ const grant = (services = CONFIG.services) =>
 beforeAll(async () => {
   google = startFakeGoogle();
   restore = google.install();
-  account = await signUp("Google Client");
+  account = await createAccount("Google Client");
 });
 
 beforeEach(async () => {

@@ -12,6 +12,7 @@ export const useResetOrganizationData = () => {
   const navigate = useNavigate();
 
   return async (me: MeView) => {
+    await queryClient.cancelQueries({ queryKey: meQuery.queryKey });
     queryClient.setQueryData(meQuery.queryKey, me);
     await queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== "me" });
     await router.invalidate();
@@ -25,7 +26,8 @@ export const useSwitchOrganization = () => {
 
   return useMutation({
     mutationFn: (organization: OrganizationView) => setActiveOrganization({ organizationId: organization.id }),
-    onMutate: (organization) => {
+    onMutate: async (organization) => {
+      await queryClient.cancelQueries({ queryKey: meQuery.queryKey });
       const previous = queryClient.getQueryData(meQuery.queryKey);
       if (previous)
         queryClient.setQueryData(meQuery.queryKey, { ...previous, organization: { ...organization, permissions: [] } });

@@ -5,14 +5,15 @@ import { GOOGLE_SOURCE_URL } from "@/modules/google/constants/google.constants";
 import { GITHUB_BROKER_CLIENT_ID } from "@/modules/oauth/constants/oauth.constants";
 import { findSource, updateOAuth } from "@/modules/sources/repositories/source.repository";
 import { hashUrl } from "@/modules/sources/utils/url-hash";
-import { body, call, signUp, type TestAccount } from "../../../../../test/helpers";
+import { createAccount } from "../../../../../test/account-helpers";
+import { body, call, type TestAccount } from "../../../../../test/helpers";
 import { withEnv } from "../../../../../test/sources-helpers";
 
 let account: TestAccount;
 const restores: (() => void)[] = [];
 
 beforeAll(async () => {
-  account = await signUp("Catalog Owner");
+  account = await createAccount("Catalog Owner");
 });
 
 afterEach(() => {

@@ -8,6 +8,7 @@ export const cliMessages: MessagesShape<typeof ptBR> = {
     typeCode: "输入 runelay login 在终端中显示的代码。",
     codeLabel: "终端中的代码",
     continue: "继续",
+    organization: "组织",
     code: "代码",
     ip: "请求 IP",
     app: "应用",

@@ -1,6 +1,7 @@
 import { fail, ok } from "@runelay/shared";
 import { z } from "zod";
 import { RESERVED_SOURCES } from "@/modules/activity/constants/activity.constants";
+import { withinSearchWait } from "@/modules/connectors/services/connection.service";
 import type { Tool } from "@/modules/connectors/types/connector.types";
 import {
   BUILTIN_NAMESPACES,
@@ -26,7 +27,7 @@ import {
   schemaToType,
   toIdentifier,
 } from "@/modules/gateway/utils/schema-to-typescript";
-import { listSourceViews } from "@/modules/sources/services/source.service";
+import { listEnabledSources } from "@/modules/sources/repositories/source.repository";
 
 type BuiltinNamespace = keyof typeof BUILTIN_NAMESPACES;
 
@@ -54,8 +55,8 @@ const toolDeclaration = ({ name, description, inputSchema }: Tool) =>
 
 const withResultType = (declaration: string) => ok({ types: `${RESULT_TYPE}\n\n${declaration}` });
 
-export const connectorSources = <T extends { name: string; enabled: boolean }>(sources: T[]) =>
-  sources.filter(({ name, enabled }) => enabled && !isBuiltin(name));
+export const connectorSources = <T extends { name: string }>(sources: T[]) =>
+  sources.filter(({ name }) => !isBuiltin(name));
 
 export const codemodeNamespace = (caller: GatewayCaller, { sources, toolsOf }: ConnectorCatalog): ToolSet => ({
   search: trackedMethod(
@@ -67,8 +68,12 @@ export const codemodeNamespace = (caller: GatewayCaller, { sources, toolsOf }: C
     () => [RESERVED_SOURCES.runelay, CODEMODE_TRACKED_TOOLS.search],
     async ({ query, limit }) => {
       const loaded = await Promise.all(
-        sources.filter(({ status }) => status !== "needs_auth").map(({ name }) => toolsOf(name)),
+        sources
+          .filter(({ status }) => status !== "needs_auth")
+          .map(({ name }) => withinSearchWait({ organizationId: caller.organizationId, name }, toolsOf(name))),
       );
+      const unreadable = loaded.find(({ error }) => error?.code === "STORAGE_FAILED");
+      if (unreadable?.error) return unreadable;
       const connectorEntries = loaded
         .flatMap(({ data }) => data ?? [])
         .map(({ source, name, description }) => ({
@@ -126,8 +131,8 @@ export const codemodeNamespace = (caller: GatewayCaller, { sources, toolsOf }: C
 });
 
 export const executeDescription = ({ organizationId, viewerId }: GatewayCaller) => {
-  const views = listSourceViews(organizationId, undefined, viewerId);
-  const sourceLines = connectorSources(views.data ?? []).map(
+  const listed = listEnabledSources(organizationId, viewerId);
+  const sourceLines = connectorSources(listed.data ?? []).map(
     ({ name, status, toolCount }) =>
       `- ${toIdentifier(name)}: ${SOURCE_STATUS_LINES[status]}${status === "ok" ? `, ${toolCount} tools` : ""}`,
   );
@@ -137,7 +142,7 @@ export const executeDescription = ({ organizationId, viewerId }: GatewayCaller) 
   ];
   return [
     EXECUTE_INTRO,
-    `Namespaces (globals, also under tools.<name>):\n${namespaces.join("\n")}`,
+    `Namespaces (globals, also under tools.<name>; account status and tool counts are the last known):\n${namespaces.join("\n")}`,
     [RESULT_TYPE, builtinDeclaration("runelay"), builtinDeclaration("codemode")].join("\n"),
     `Example:\n${EXECUTE_EXAMPLE}`,
   ].join("\n\n");

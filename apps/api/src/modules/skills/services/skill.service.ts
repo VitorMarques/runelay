@@ -21,7 +21,7 @@ import {
   upsertSkills,
 } from "@/modules/skills/repositories/skill.repository";
 import { importSizeQuota } from "@/shared/quota";
-import { allowPrivatize, ownerFor } from "@/shared/utils/visibility";
+import { allowPrivateImport, allowPrivatize, ownerFor } from "@/shared/utils/visibility";
 
 export {
   deleteSkillRow as deleteSkill,
@@ -127,6 +127,8 @@ export const writeSkillFile = (
 export const importSkills = (organizationId: string, { skills }: ImportSkillsInput, viewerId: string | null = null) => {
   const size = importSizeQuota(skills.length);
   if (size.error) return size;
+  const allowed = allowPrivateImport(skills, viewerId);
+  if (allowed.error) return allowed;
   const adding = skills.reduce((total, { files }) => total + files.length, 0);
   const quota = skillFileQuota(
     organizationId,

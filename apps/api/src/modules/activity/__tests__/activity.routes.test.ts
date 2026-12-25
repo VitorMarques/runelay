@@ -7,6 +7,7 @@ import {
   summarizeActivity,
 } from "@/modules/activity/repositories/activity.repository";
 import { describeOnboarding } from "@/modules/activity/services/activity.service";
+import { createAccount } from "../../../../test/account-helpers";
 import { withQueryFault } from "../../../../test/db-fault-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 
@@ -23,7 +24,7 @@ const seedCall = (
   durationMs: number,
   daysAgo: number,
 ) => {
-  const inserted = recordToolCall({ organizationId, apiKeyId: null, source, tool, ok, durationMs });
+  const inserted = recordToolCall({ organizationId, apiKeyId: null, callerUserId: null, source, tool, ok, durationMs });
   if (inserted.error) throw new Error(inserted.error.message);
   db.query("UPDATE tool_calls SET created_at = ? WHERE id = ?").run(isoDaysAgo(daysAgo), inserted.data.lastInsertRowid);
 };
@@ -31,7 +32,7 @@ const seedCall = (
 beforeAll(async () => {
   resetDatabase();
   account = await signUp("Activity Owner");
-  empty = await signUp("Activity Empty");
+  empty = await createAccount("Activity Empty");
   seedCall(account.organizationId, "github", "list_issues", true, 100.4, 0);
   seedCall(account.organizationId, "github", "list_issues", false, 200, 0);
   seedCall(account.organizationId, "github", "create_issue", true, 300, 1);
@@ -68,7 +69,7 @@ describe("activity summary", () => {
   });
 
   test("splits built-in context calls from connector rankings", async () => {
-    const mixed = await signUp("Activity Mixed");
+    const mixed = await createAccount("Activity Mixed");
     seedCall(mixed.organizationId, "github", "list_issues", true, 10, 0);
     seedCall(mixed.organizationId, "skills", "deploy", true, 10, 1);
     seedCall(mixed.organizationId, "skills", "review", true, 10, 0);
@@ -114,7 +115,7 @@ describe("activity summary", () => {
   });
 
   test("caps rankings at ten entries", async () => {
-    const crowded = await signUp("Activity Crowded");
+    const crowded = await createAccount("Activity Crowded");
     for (let index = 0; index < 12; index += 1) seedCall(crowded.organizationId, `src${index}`, "t", true, 1, 0);
     const { data } = await body<ActivitySummaryView>(
       await call("/v1/activity/summary?days=1", { cookie: crowded.cookie }),
@@ -147,6 +148,7 @@ describe("activity summary", () => {
         recordToolCall({
           organizationId: account.organizationId,
           apiKeyId: null,
+          callerUserId: null,
           source: "s",
           tool: "t",
           ok: true,
@@ -159,7 +161,7 @@ describe("activity summary", () => {
 
 describe("onboarding", () => {
   test("a fresh organization has nothing done", async () => {
-    const fresh = await signUp("Onboarding Fresh");
+    const fresh = await createAccount("Onboarding Fresh");
     const response = await call("/v1/onboarding", { cookie: fresh.cookie });
     const { data } = await body<OnboardingView>(response);
     expect(response.status).toBe(200);
@@ -173,7 +175,7 @@ describe("onboarding", () => {
   });
 
   test("tracks api key, source and agent steps", async () => {
-    const progressing = await signUp("Onboarding Progress");
+    const progressing = await createAccount("Onboarding Progress");
     await createApiKey(progressing);
     let view = await body<OnboardingView>(await call("/v1/onboarding", { cookie: progressing.cookie }));
     expect(view.data.completed).toBe(1);
@@ -226,6 +228,7 @@ describe("activity calls", () => {
     recordToolCall({
       organizationId: account.organizationId,
       apiKeyId: key.id,
+      callerUserId: account.userId,
       source: "linear",
       tool: "save_issue",
       ok: true,

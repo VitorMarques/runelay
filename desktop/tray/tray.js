@@ -397,7 +397,7 @@ const renderFooter = (memories, skills, skillSync, visible) => {
     : [];
   byId("totals").textContent = parts.filter(Boolean).join(" · ");
   const sync = byId("sync");
-  const issue = t.sync[skillSync.state];
+  const issue = skillSync.detail ?? t.sync[skillSync.state];
   sync.hidden = !issue;
   sync.textContent = issue ?? "";
 };

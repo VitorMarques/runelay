@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { SourceToolsView } from "@runelay/shared";
 import { db } from "@/db/connection";
+import { createAccount } from "../../../../../test/account-helpers";
 import { openApiSpec, startOpenApiUpstream } from "../../../../../test/gateway-helpers";
-import { body, call, signUp, type TestAccount } from "../../../../../test/helpers";
+import { body, call, type TestAccount } from "../../../../../test/helpers";
 import { closedUrl, withEnv } from "../../../../../test/sources-helpers";
 
 const upstream = startOpenApiUpstream();
@@ -16,7 +17,7 @@ const tools = async (search = "", name = "shop") => {
 
 beforeAll(async () => {
   restore = withEnv("RUNELAY_ALLOW_PRIVATE_URLS", true);
-  account = await signUp("Tools Owner");
+  account = await createAccount("Tools Owner");
   await call("/v1/sources", {
     method: "POST",
     cookie: account.cookie,
@@ -38,12 +39,14 @@ test("pages through every tool with its access counts", async () => {
   expect(first.data.nextCursor).toBe(2);
   expect(first.data.counts.read + first.data.counts.write).toBe(first.data.counts.all);
   const second = await tools("?limit=2&cursor=2");
-  expect(second.data.items[0]?.name).not.toBe(first.data.items[0]?.name);
+  expect(second.data.items).toHaveLength(2);
+  expect(new Set([...first.data.items, ...second.data.items].map(({ name }) => name)).size).toBe(4);
 });
 
 test("filters by access and query on the server", async () => {
   const write = await tools("?access=write");
   expect(write.data.total).toBe(write.data.counts.write);
+  expect(write.data.items.map(({ name }) => name).sort()).toEqual(["create_item", "put__items"]);
   expect(write.data.items.every(({ readOnly }) => !readOnly)).toBe(true);
   const { data } = await tools("?query=getItem&access=read");
   expect(data.items[0]).toMatchObject({ name: "getItem", readOnly: true });

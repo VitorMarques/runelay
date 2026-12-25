@@ -12,6 +12,7 @@ export type FakeMcpServer = {
   requests: string[];
   mcpAuthorizations: (string | null)[];
   tokenRequests: { authorization: string | null; form: Record<string, string> }[];
+  hooks: { beforeToken?: () => Promise<void> };
   stop: () => void;
 };
 
@@ -42,6 +43,7 @@ export const startFakeMcp = ({
   const mcpAuthorizations: FakeMcpServer["mcpAuthorizations"] = [];
   const acceptedAuthorizations = new Set(Array.from(tokensByCode.values(), (token) => `Bearer ${token}`));
   const tokenRequests: FakeMcpServer["tokenRequests"] = [];
+  const hooks: FakeMcpServer["hooks"] = {};
   const server: Bun.Server<undefined> = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -83,6 +85,7 @@ export const startFakeMcp = ({
       if (url.pathname === "/token") {
         const form = new URLSearchParams(await request.text());
         tokenRequests.push({ authorization: request.headers.get("authorization"), form: Object.fromEntries(form) });
+        await hooks.beforeToken?.();
         const token = tokensByCode.get(form.get("code") ?? "");
         if (!token) return Response.json({ error: "invalid_grant" }, { status: 400 });
         return Response.json({ access_token: token, token_type: "Bearer" });
@@ -102,7 +105,15 @@ export const startFakeMcp = ({
     },
   });
   const base = `http://127.0.0.1:${server.port}`;
-  return { base, mcpUrl: `${base}/mcp`, requests, mcpAuthorizations, tokenRequests, stop: () => server.stop(true) };
+  return {
+    base,
+    mcpUrl: `${base}/mcp`,
+    requests,
+    mcpAuthorizations,
+    tokenRequests,
+    hooks,
+    stop: () => server.stop(true),
+  };
 };
 
 export const GOOD_REFRESH_TOKEN = "good-refresh-token";

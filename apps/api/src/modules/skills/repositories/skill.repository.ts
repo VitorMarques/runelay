@@ -19,6 +19,7 @@ import {
 } from "@runelay/shared";
 import { env } from "@/config/env";
 import { db } from "@/db/connection";
+import { releasePrivateCalls } from "@/modules/activity/repositories/activity.repository";
 import { SKILL_LIST_COLUMNS } from "@/modules/skills/constants/skill.constants";
 import type { SkillContent, SkillDetailRow, SkillListRow, StoredSkillRow } from "@/modules/skills/types/skill.types";
 import { QUOTA_MESSAGES } from "@/shared/constants/quota.constants";
@@ -29,12 +30,14 @@ import { pageOf } from "@/shared/utils/page";
 import { isStoredNewer } from "@/shared/utils/stored-newer";
 import { ownerFor, visibleTo } from "@/shared/utils/visibility";
 
-const syncSearch = (organizationId: string, { slug, name, description, body }: SkillContent) => {
-  db.query("DELETE FROM skills_fts WHERE skills_fts MATCH ? AND organization_id = ? AND slug = ?").run(
-    ftsSlugMatch(slug),
-    organizationId,
-    slug,
-  );
+const syncSearch = (organizationId: string, { slug, name, description, body }: SkillContent, alreadyStored = true) => {
+  if (alreadyStored) {
+    db.query("DELETE FROM skills_fts WHERE skills_fts MATCH ? AND organization_id = ? AND slug = ?").run(
+      ftsSlugMatch(slug),
+      organizationId,
+      slug,
+    );
+  }
   db.query("INSERT INTO skills_fts (slug, name, description, body, organization_id) VALUES (?, ?, ?, ?, ?)").run(
     slug,
     name,
@@ -82,12 +85,11 @@ const fileKey = (files: SkillFileInput[]) =>
     [...files].sort((left, right) => left.path.localeCompare(right.path)).map(({ path, content }) => [path, content]),
   );
 
-const isSameSkill = (stored: StoredSkillRow, files: SkillFileInput[], skill: ImportedSkillInput) =>
+const sameSkillFields = (stored: StoredSkillRow, skill: ImportedSkillInput) =>
   stored.name === skill.name &&
   stored.description === skill.description &&
   stored.body === skill.body &&
-  stored.enabled === (skill.enabled ? 1 : 0) &&
-  fileKey(files) === fileKey(skill.files);
+  stored.enabled === (skill.enabled ? 1 : 0);
 
 export const listSkills = (
   organizationId: string,
@@ -255,7 +257,7 @@ export const insertSkill = (
         .run(organizationId, input.slug, input.name, input.description, input.body, input.enabled ? 1 : 0, ownerId);
       if (!inserted.changes) return false;
       replaceFiles(organizationId, input.slug, input.files);
-      syncSearch(organizationId, input);
+      syncSearch(organizationId, input, false);
       return true;
     }),
     "STORAGE_FAILED",
@@ -296,6 +298,7 @@ export const updateSkillRow = (
           viewerId,
         );
       if (!updated) return false;
+      if (owner === null) releasePrivateCalls(organizationId, "skills", [slug], viewerId);
       if (input.files) replaceFiles(organizationId, slug, input.files);
       syncSearch(organizationId, updated);
       return true;
@@ -346,7 +349,8 @@ export const upsertSkills = (
         "SELECT path, content FROM skill_files WHERE organization_id = ? AND skill_slug = ?",
       );
       const upsert = db.query(
-        `INSERT INTO skills (organization_id, slug, name, description, body, enabled) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO skills (organization_id, slug, name, description, body, enabled, owner_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(organization_id, slug) DO UPDATE SET
            name = excluded.name, description = excluded.description, body = excluded.body,
            enabled = excluded.enabled, updated_at = ${SQL_NOW}`,
@@ -359,17 +363,30 @@ export const upsertSkills = (
           skipped.push(skill.slug);
           continue;
         }
-        if (current && isSameSkill(current, storedFiles.all(organizationId, skill.slug), skill)) {
+        if (
+          current &&
+          sameSkillFields(current, skill) &&
+          fileKey(storedFiles.all(organizationId, skill.slug)) === fileKey(skill.files)
+        ) {
           unchanged.push(skill.slug);
           continue;
         }
-        if (isStoredNewer(current?.updatedAt, skill.updatedAt)) {
+        const exposesPrivate = skill.visibility === "private" && current?.ownerId === null;
+        if (exposesPrivate || isStoredNewer(current?.updatedAt, skill.updatedAt)) {
           skipped.push(skill.slug);
           continue;
         }
-        upsert.run(organizationId, skill.slug, skill.name, skill.description, skill.body, skill.enabled ? 1 : 0);
+        upsert.run(
+          organizationId,
+          skill.slug,
+          skill.name,
+          skill.description,
+          skill.body,
+          skill.enabled ? 1 : 0,
+          ownerFor(skill.visibility, viewerId) ?? null,
+        );
         replaceFiles(organizationId, skill.slug, skill.files);
-        syncSearch(organizationId, skill);
+        syncSearch(organizationId, skill, current !== null);
       }
       const written = skills.length - skipped.length - unchanged.length;
       return { imported: written + unchanged.length, written, skipped, unchanged };
