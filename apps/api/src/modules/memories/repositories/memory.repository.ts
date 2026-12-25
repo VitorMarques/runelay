@@ -158,7 +158,10 @@ export const listMemories = (
   return attemptSync(() => {
     const rows = db
       .query<MemoryListRow, SQLQueryBindings[]>(
-        `SELECT ${MEMORY_LIST_COLUMNS} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?`,
+        `SELECT ${MEMORY_LIST_COLUMNS} FROM (
+           SELECT m.organization_id, m.slug, m.name, m.description, m.type, m.pinned, m.folder_id, m.owner_user_id,
+             m.updated_at
+           FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ? OFFSET ?) m`,
       )
       .all(viewerId, ...params, limit, cursor);
     const items = rows.map((row) => ({ ...row, pinned: row.pinned === 1 }));
@@ -187,7 +190,7 @@ export const findMemory = (
                SELECT to_slug FROM memory_links WHERE organization_id = m.organization_id AND from_slug = m.slug
                ORDER BY to_slug)) AS links,
              (SELECT json_group_array(from_slug) FROM (
-               SELECT l.from_slug FROM memory_links l
+               SELECT l.from_slug FROM memory_links l INDEXED BY memory_links_to
                JOIN memories f ON f.organization_id = l.organization_id AND f.slug = l.from_slug
                WHERE l.organization_id = m.organization_id AND l.to_slug = m.slug AND ${memoryVisibleTo("f")}
                ORDER BY l.from_slug)) AS backlinks,
@@ -466,7 +469,7 @@ export const describeHealth = (
         `SELECT ${MEMORY_REF_COLUMNS} FROM memories m
          WHERE m.organization_id = ? AND ${memoryVisibleTo("m")}
            AND NOT EXISTS (SELECT 1 FROM memory_links l WHERE l.organization_id = m.organization_id AND l.from_slug = m.slug)
-           AND NOT EXISTS (SELECT 1 FROM memory_links l
+           AND NOT EXISTS (SELECT 1 FROM memory_links l INDEXED BY memory_links_to
              JOIN memories f ON f.organization_id = l.organization_id AND f.slug = l.from_slug
              WHERE l.organization_id = m.organization_id AND l.to_slug = m.slug AND ${memoryVisibleTo("f")})
          ORDER BY m.name`,

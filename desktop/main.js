@@ -49,6 +49,7 @@ const originFor = (port) => `http://127.0.0.1:${port}`;
 const HEALTH_TIMEOUT_MS = 20_000;
 const PROBE_TIMEOUT_MS = 6_000;
 const STOP_TIMEOUT_MS = 5_000;
+const REVEAL_AFTER_MS = 1_000;
 const HANDOFF_TIMEOUT_MS = 4_000;
 const FADE_MS = 220;
 const FADE_STEPS = 12;
@@ -1435,15 +1436,23 @@ const createWindow = async (url) => {
   };
   window.webContents.on("will-navigate", keepInside);
   window.webContents.on("will-redirect", keepInside);
-  window.once("ready-to-show", () => {
-    if (handoff) return handoff.ready.resolve();
+  let revealed = false;
+  let revealTimer = null;
+  const reveal = () => {
+    if (revealed) return;
+    revealed = true;
     window?.show();
     focusApp();
+  };
+  window.once("ready-to-show", () => {
+    if (handoff) return handoff.ready.resolve();
+    reveal();
   });
   window.on("show", applyDock);
   window.on("hide", applyDock);
   window.on("closed", () => {
     window = null;
+    clearTimeout(revealTimer);
     cancelReconnect();
     applyDock();
     const others = BrowserWindow.getAllWindows().filter((entry) => entry !== panel && !entry.isDestroyed() && entry.isVisible());
@@ -1456,6 +1465,9 @@ const createWindow = async (url) => {
     reconnectAttempt = 0;
     cancelReconnect();
   });
+  revealTimer = setTimeout(() => {
+    if (!handoff) reveal();
+  }, REVEAL_AFTER_MS);
   await window.loadURL(url).catch(() => null);
 };
 
