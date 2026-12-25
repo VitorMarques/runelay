@@ -40,4 +40,46 @@ export const activityMessages: MessagesShape<typeof ptBR> = {
     failed: "失败",
     cached: "缓存",
   },
+  view: {
+    label: "视图",
+    calls: "调用",
+    usage: "用量",
+  },
+  usage: {
+    groupBy: "分组方式",
+    groups: {
+      agent: "按智能体",
+      member: "按成员",
+    },
+    period: "时间范围",
+    days: "{count} 天",
+    sort: "排序方式",
+    sorts: {
+      calls: "调用最多",
+      errors: "错误最多",
+      tokens: "Token 最多",
+    },
+    search: {
+      agent: "搜索智能体",
+      member: "搜索成员",
+    },
+    columns: {
+      agent: "智能体",
+      member: "成员",
+      calls: "调用",
+      errors: "错误",
+      tokens: "Token",
+      lastUsed: "最近使用",
+    },
+    tokensHint: "runelay 返回给智能体的内容的估算值，不包括与模型的对话。",
+    removed: {
+      agent: "已删除的密钥",
+      member: "已移除的成员",
+    },
+    noUser: "无用户",
+    emptyTitle: "该时间段内没有用量",
+    emptyDescription: "智能体使用 runelay 后，用量会显示在这里。",
+    emptyFilteredTitle: "没有匹配的结果",
+    emptyFilteredDescription: "请尝试其他名称或更长的时间范围。",
+  },
 };

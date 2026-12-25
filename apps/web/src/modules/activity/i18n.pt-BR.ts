@@ -37,4 +37,46 @@ export const activityMessages = {
     failed: "Falhou",
     cached: "cache",
   },
+  view: {
+    label: "Visualização",
+    calls: "Chamadas",
+    usage: "Uso",
+  },
+  usage: {
+    groupBy: "Agrupar por",
+    groups: {
+      agent: "Por agente",
+      member: "Por membro",
+    },
+    period: "Período",
+    days: "{count} dias",
+    sort: "Ordenar por",
+    sorts: {
+      calls: "Mais chamadas",
+      errors: "Mais erros",
+      tokens: "Mais tokens",
+    },
+    search: {
+      agent: "Buscar agente",
+      member: "Buscar membro",
+    },
+    columns: {
+      agent: "Agente",
+      member: "Membro",
+      calls: "Chamadas",
+      errors: "Erros",
+      tokens: "Tokens",
+      lastUsed: "Último uso",
+    },
+    tokensHint: "Estimativa do que o runelay devolveu ao agente. Não inclui a conversa com o modelo.",
+    removed: {
+      agent: "Chave removida",
+      member: "Membro removido",
+    },
+    noUser: "Sem usuário",
+    emptyTitle: "Nenhum uso no período",
+    emptyDescription: "Quando um agente usar o runelay, o uso aparece aqui.",
+    emptyFilteredTitle: "Nada com essa busca",
+    emptyFilteredDescription: "Tente outro nome ou um período maior.",
+  },
 };
