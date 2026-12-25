@@ -104,6 +104,10 @@ jobs:
             bun --filter @runelay/web typecheck
           fi
 
+      - name: Run web tests
+        run: bun test --isolate
+        working-directory: apps/web
+
   test-api:
     name: Test · api
     needs: changes
