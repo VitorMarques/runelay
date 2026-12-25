@@ -1,15 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type {
-  ActivityUsageView,
-  AuditEventView,
-  ContextBriefView,
-  ImportResultView,
-  MemoryFolderView,
-  MemoryGraphView,
-  MemoryHealthView,
-  MemoryView,
-  Page,
-  SourceView,
+import {
+  type ActivityUsageView,
+  type AuditEventView,
+  BUILT_IN_ROLE_PERMISSIONS,
+  type ContextBriefView,
+  type ImportResultView,
+  type MemoryFolderView,
+  type MemoryGraphView,
+  type MemoryHealthView,
+  type MemoryView,
+  type Page,
+  type SourceView,
 } from "@runelay/shared";
 import { db } from "@/db/connection";
 import { recordToolCall } from "@/modules/activity/repositories/activity.repository";
@@ -326,6 +327,10 @@ describe("moving a memory between folders with different access", () => {
     await makeMemory("shift-closed", { folderId: team.id });
   });
 
+  afterAll(async () => {
+    await restrict(as(owner), team.id, null);
+  });
+
   test("hiding a memory from a role requires deleting memories", async () => {
     const refusals = [
       await patch(as(member), "shift-open", { folderId: team.id }),
@@ -398,6 +403,7 @@ describe("moving a memory between folders with different access", () => {
     expect((await patch(as(member), "shift-own", { folderId: null })).status).toBe(200);
     for (const slug of ["shift-open", "shift-loose", "shift-closed", "shift-new"])
       expect((await send(as(owner), `/v1/memories/${slug}`, "DELETE")).status).toBe(200);
+    await restrict(as(owner), twin.id, null);
   });
 });
 
@@ -544,8 +550,12 @@ describe("moving and deleting folders", () => {
 
 describe("roles", () => {
   test("nobody hands out, edits or deletes a role that sees more folders than they do", async () => {
-    const permissions = ["members.invite", "members.manage", "roles.manage", "memories.write"] as const;
-    const { data: limited } = await createRole(owner, "Limited", [...permissions]);
+    const { data: limited } = await createRole(owner, "Limited", [
+      "members.invite",
+      "members.manage",
+      "roles.manage",
+      ...BUILT_IN_ROLE_PERMISSIONS.member,
+    ]);
     const { data: seesMore } = await createRole(owner, "Sees More", ["memories.write"]);
     const { data: plain } = await createRole(owner, "Plain", []);
     const lead = await joinTeam(owner, "Folder Lead", limited.id);
