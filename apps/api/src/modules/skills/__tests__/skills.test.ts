@@ -28,6 +28,7 @@ import {
   writeSkillFile,
 } from "@/modules/skills/services/skill.service";
 import { createAccount } from "../../../../test/account-helpers";
+import { withQueryFault } from "../../../../test/db-fault-helpers";
 import { body, call, createApiKey, resetDatabase, signUp, type TestAccount } from "../../../../test/helpers";
 
 let owner: TestAccount;
@@ -311,6 +312,49 @@ describe("push comparison", () => {
     const changed = upsertSkills(org, [{ ...skill, body: "changed", updatedAt: "2999-06-01T00:00:00Z" }]);
     expect(changed.data).toEqual({ imported: 1, written: 1, skipped: [], unchanged: [] });
     expect(findSkill(org, "same-skill").data?.body).toBe("changed");
+  });
+
+  test("reads stored files only when every other field matches", () => {
+    const org = owner.organizationId;
+    const files = [{ path: "a.md", content: "aa" }];
+    const skill = { slug: "lazy-files", name: "Lazy", description: "d", body: "body", enabled: true, files };
+    const variants = [{ name: "Renamed" }, { description: "other" }, { body: "other" }, { enabled: false }];
+    upsertSkills(org, [skill]);
+    let reads = 0;
+    const push = (input: typeof skill & { updatedAt?: string }) =>
+      withQueryFault(
+        (sql) => sql.startsWith("SELECT path, content FROM skill_files"),
+        () => upsertSkills(org, [input]).data,
+        () => ({
+          all: () => {
+            reads += 1;
+            return files;
+          },
+        }),
+      );
+    for (const variant of variants) {
+      const pushed = push({ ...skill, ...variant, updatedAt: "2000-01-01T00:00:00Z" });
+      expect(pushed?.skipped).toEqual(["lazy-files"]);
+    }
+    expect(reads).toBe(0);
+    expect(push(skill)?.unchanged).toEqual(["lazy-files"]);
+    expect(reads).toBe(1);
+    expect(push({ ...skill, files: [] })?.written).toBe(1);
+    expect(reads).toBe(2);
+    expect(findSkill(org, "lazy-files").data?.files).toEqual([]);
+  });
+
+  test("a repeated slug is compared with what the same import just wrote", () => {
+    const org = owner.organizationId;
+    const first = { slug: "twice", name: "Twice", description: "", body: "v1", enabled: true, files: [] };
+    const second = { ...first, files: [{ path: "a.md", content: "aa" }] };
+    expect(upsertSkills(org, [first, first, second, second]).data).toEqual({
+      imported: 4,
+      written: 2,
+      skipped: [],
+      unchanged: ["twice", "twice"],
+    });
+    expect(findSkill(org, "twice").data?.files).toEqual([{ path: "a.md", size: 2 }]);
   });
 });
 

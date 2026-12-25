@@ -133,7 +133,13 @@ describe("runelay approval methods", () => {
     for (const method of [...methods, "read_approval("]) {
       expect(types.data.types).toContain(method);
     }
-    const missing = await runCode(ownerCaller, "return typeof runelay.approve;", { allowWrites: true });
-    expect(missing.data?.result).toBe("undefined");
+    expect(types.data.types).not.toMatch(/\b(approve|deny)\w*\(/);
+    const exposed = await runCode(
+      ownerCaller,
+      `return ["list_approvals", "approve", "approve_approval", "deny", "deny_approval"]
+        .filter((name) => typeof runelay[name] !== "undefined");`,
+      { allowWrites: true },
+    );
+    expect(exposed.data?.result).toEqual(["list_approvals"]);
   });
 });

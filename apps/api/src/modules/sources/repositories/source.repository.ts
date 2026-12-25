@@ -181,6 +181,25 @@ export const findSourceView = (
   return decryptView(organizationId, row.data);
 };
 
+export const listConnectedSourceNames = (
+  organizationId: string,
+  names: string[],
+  viewerId: string | null,
+): Result<Set<string>> => {
+  const rows = attemptSync(
+    () =>
+      db
+        .query<SourceRow, [string, string, string | null]>(
+          `SELECT ${COLUMNS} FROM sources
+           WHERE organization_id = ? AND name IN (SELECT value FROM json_each(?)) AND status = 'ok' AND ${visibleTo("sources")}`,
+        )
+        .all(organizationId, JSON.stringify(names), viewerId),
+    "STORAGE_FAILED",
+  );
+  if (rows.error) return rows;
+  return ok(new Set(rows.data.filter((row) => !decrypt(row).error).map(({ name }) => name)));
+};
+
 export const findSource = ({ organizationId, name }: SourceKey): Result<Source> => {
   const row = attemptSync(
     () =>

@@ -11,15 +11,9 @@ export interface NavLinkItem {
   permission?: TeamPermission;
 }
 
-export interface NavSoonItem {
-  label: MessageKey;
-  icon: IconSvgElement;
-  soon: true;
-}
-
 export interface NavSection {
   label: MessageKey;
-  items: (NavLinkItem | NavSoonItem)[];
+  items: NavLinkItem[];
 }
 
 export interface NavCategory {

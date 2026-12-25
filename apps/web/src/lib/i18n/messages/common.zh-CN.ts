@@ -18,6 +18,5 @@ export const commonMessages: MessagesShape<typeof ptBR> = {
   },
   states: {
     loading: "加载中",
-    soon: "即将推出",
   },
 };

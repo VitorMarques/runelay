@@ -160,6 +160,7 @@ describe("search_tools without context", () => {
     expect((await body<SourceView>(response)).data.context.memories).toContain("remote-rules");
     await post(owner, "/v1/sources/bulk/context", { names: ["remote"], mode: "replace" });
     const tools = await search(ownerGateway, { source: "remote" });
+    expect(tools.map((tool) => tool.name)).toContain("remote.echo");
     expect(tools.every((tool) => tool.context === undefined)).toBe(true);
   });
 });

@@ -96,6 +96,7 @@ describe("context search", () => {
     expect(memories).toHaveLength(3);
     const skills = (await body<ContextHitView[]>(await search(owner, "query=zorbix&kind=skill"))).data;
     expect(skills.every((hit) => hit.kind === "skill")).toBe(true);
+    expect(skills.map((hit) => hit.slug).sort()).toEqual(["silent-skill", "zorbix-skill"]);
     const limited = (await body<ContextHitView[]>(await search(owner, "query=zorbix&limit=1"))).data;
     expect(limited).toHaveLength(1);
   });

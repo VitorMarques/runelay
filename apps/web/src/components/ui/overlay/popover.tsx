@@ -18,8 +18,6 @@ interface PopoverProps {
   modal?: boolean;
   fitViewport?: boolean;
   className?: string;
-  onContentPointerEnter?: () => void;
-  onContentPointerLeave?: () => void;
 }
 
 const FitViewportContext = createContext(false);
@@ -39,8 +37,6 @@ export function Popover({
   modal = false,
   fitViewport,
   className,
-  onContentPointerEnter,
-  onContentPointerLeave,
 }: PopoverProps) {
   const inherited = use(FitViewportContext);
   const fit = fitViewport ?? inherited;
@@ -112,8 +108,6 @@ export function Popover({
                 onPointerDown={() => {
                   keyboardRef.current = false;
                 }}
-                onPointerEnter={onContentPointerEnter}
-                onPointerLeave={onContentPointerLeave}
                 initial={{ opacity: 0, y: -8, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -6, scale: 0.97 }}
@@ -133,72 +127,6 @@ export function Popover({
                 )}
               >
                 <FitViewportContext value={fit}>{children}</FitViewportContext>
-              </m.div>
-            </PopoverPrimitive.Content>
-          </PopoverPrimitive.Portal>
-        )}
-      </AnimatePresence>
-    </PopoverPrimitive.Root>
-  );
-}
-
-interface AnchoredPopoverProps {
-  open: boolean;
-  anchor: ReactNode;
-  children: ReactNode;
-  align?: "start" | "center" | "end";
-  side?: "top" | "right" | "bottom" | "left";
-  sideOffset?: number;
-  onEscapeKeyDown?: () => void;
-  className?: string;
-}
-
-export function AnchoredPopover({
-  open,
-  anchor,
-  children,
-  align = "end",
-  side = "top",
-  sideOffset = 12,
-  onEscapeKeyDown,
-  className,
-}: AnchoredPopoverProps) {
-  return (
-    <PopoverPrimitive.Root open={open}>
-      <PopoverPrimitive.Anchor asChild>{anchor}</PopoverPrimitive.Anchor>
-
-      <AnimatePresence>
-        {open && (
-          <PopoverPrimitive.Portal forceMount>
-            <PopoverPrimitive.Content
-              asChild
-              align={align}
-              side={side}
-              sideOffset={sideOffset}
-              onOpenAutoFocus={(event) => event.preventDefault()}
-              onInteractOutside={(event) => event.preventDefault()}
-              onEscapeKeyDown={onEscapeKeyDown}
-            >
-              <m.div
-                onClick={(event) => event.stopPropagation()}
-                initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                transition={{
-                  type: "spring",
-                  stiffness: 420,
-                  damping: 32,
-                  mass: 0.7,
-                }}
-                style={{
-                  transformOrigin: "var(--radix-popover-content-transform-origin)",
-                }}
-                className={cn(
-                  "z-50 max-w-[calc(100vw-24px)] border border-border/60 bg-popover text-popover-foreground shadow-xl",
-                  className,
-                )}
-              >
-                {children}
               </m.div>
             </PopoverPrimitive.Content>
           </PopoverPrimitive.Portal>
