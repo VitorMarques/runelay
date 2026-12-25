@@ -1,4 +1,14 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -20,7 +30,8 @@ const countWatches = () =>
     })
     .reduce((total, count) => total + count, 0);
 
-for (const path of ["foo/docs/deep", "foo/node_modules/lib", "foo/.git/objects", "bar"]) mkdirSync(at(path), { recursive: true });
+for (const path of ["foo/docs/deep", "foo/node_modules/lib", "foo/.git/objects", "bar"])
+  mkdirSync(at(path), { recursive: true });
 mkdirSync(outside);
 for (let index = 0; index < 50; index += 1) writeFileSync(at("foo", "docs", `${index}.md`), "x");
 symlinkSync(outside, at("foo", "link"));
@@ -28,7 +39,13 @@ await sleep(SETTLE_MS);
 
 const seen = new Set();
 const logs = [];
-const watchers = watchDirectory(root, (name) => seen.add(name), (message) => logs.push(message));
+const observe = (directory) =>
+  watchDirectory(
+    directory,
+    (name) => seen.add(name),
+    (message) => logs.push(message),
+  );
+const watcher = observe(root);
 await sleep(SETTLE_MS);
 
 const results = {};
@@ -60,8 +77,18 @@ await step("linkCreated", () => symlinkSync(outside, at("qux/link")));
 await step("editBehindNewLink", () => writeFileSync(join(outside, "b.md"), "1"));
 await step("removeTree", () => rmSync(at("foo/moved"), { recursive: true }));
 const finalWatches = countWatches();
-for (const watcher of watchers) watcher.close();
+watcher.close();
 await step("closed", () => writeFileSync(at("foo/docs/deep/a.md"), "9"));
 const closedWatches = countWatches();
+
+const crowded = join(base, "crowded");
+for (let index = 0; index < 1_010; index += 1) mkdirSync(join(crowded, "big", `${index}`), { recursive: true });
+const crowdedWatcher = observe(crowded);
+const crowdedWatches = countWatches();
+await step("newSkillPastLimit", () => mkdirSync(join(crowded, "late")));
+await step("editPastLimit", () => writeFileSync(join(crowded, "late", "SKILL.md"), "1"));
+crowdedWatcher.close();
 rmSync(base, { recursive: true, force: true });
-console.log(JSON.stringify({ results, initialWatches, finalWatches, closedWatches, logs }));
+console.log(
+  JSON.stringify({ results, initialWatches, finalWatches, closedWatches, crowdedWatches, logs: logs.length }),
+);

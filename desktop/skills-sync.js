@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 const DEBOUNCE_MS = 5_000;
 const RETRY_MS = 60_000;
@@ -12,6 +12,7 @@ const FILES_MAX = 200;
 const LIMITS = { name: 200, description: 2000, body: 200_000, filePath: 300 };
 const SLUG_PATTERN = /^[a-z0-9]+(?:[-:][a-z0-9]+)*$/;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", ".venv", "__pycache__", "dist", "build"]);
+const WATCHED_FOLDERS_MAX = 1_000;
 const isHidden = (name) => name.startsWith(".");
 const BINARY_EXTENSIONS =
   /\.(png|jpe?g|gif|webp|ico|icns|pdf|zip|gz|tgz|tar|woff2?|ttf|otf|mp3|mp4|mov|wav|webm|sqlite|db|wasm|so|dylib|exe|bin|psd|fig|sketch|heic|pyc|class|jar|DS_Store)$/i;
@@ -147,21 +148,81 @@ const visibleSegments = (file) => {
   return segments.some(isHidden) ? null : segments;
 };
 
-export const watchDirectory = (directory, onChange) => {
-  if (process.platform !== "linux") {
-    return [
-      watch(directory, { recursive: true }, (_event, file) => {
-        const segments = file && visibleSegments(file);
-        if (segments?.length) onChange(segments[0]);
-      }),
-    ];
-  }
-  const watchers = [watch(directory, (_event, file) => file && !isHidden(String(file)) && onChange(String(file)))];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isDirectory() || isHidden(entry.name) || SKIPPED_DIRECTORIES.has(entry.name)) continue;
-    watchers.push(watch(join(directory, entry.name), (_event, file) => (!file || !isHidden(String(file))) && onChange(entry.name)));
-  }
-  return watchers;
+const isDirectory = (path) => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+
+const watchFolders = (root, onChange, log) => {
+  const watchers = new Map();
+  let limited = false;
+
+  const reportLimit = (reason) => {
+    if (!limited) log(`skills: nem todas as subpastas de ${root} serão observadas: ${reason}`);
+    limited = true;
+  };
+
+  const unwatchTree = (path) => {
+    for (const [folder, watcher] of watchers) {
+      if (folder !== path && !folder.startsWith(`${path}${sep}`)) continue;
+      watcher.close();
+      watchers.delete(folder);
+    }
+  };
+
+  const watchFolder = (folder, skill) => {
+    const watcher = watch(folder, (event, file) => {
+      const name = file && String(file);
+      if (name && isHidden(name)) return;
+      if (skill ?? name) onChange(skill ?? name);
+      if (event !== "rename" || !name || SKIPPED_DIRECTORIES.has(name)) return;
+      const path = join(folder, name);
+      unwatchTree(path);
+      watchTree(path, skill ?? name);
+    });
+    watcher.on("error", (error) => log(`skills: erro ao observar ${folder}: ${error.message}`));
+    watchers.set(folder, watcher);
+  };
+
+  const subfolders = (folder, skill) =>
+    readdirSync(folder, { withFileTypes: true })
+      .filter(({ name }) => !isHidden(name) && !SKIPPED_DIRECTORIES.has(name))
+      .filter((entry) => entry.isDirectory())
+      .map(({ name }) => ({ folder: join(folder, name), skill: skill ?? name }));
+
+  const watchQueue = (queue) => {
+    for (const { folder, skill } of queue) {
+      if (watchers.has(folder)) continue;
+      if (watchers.size >= WATCHED_FOLDERS_MAX && dirname(folder) !== root) {
+        reportLimit(`limite de ${WATCHED_FOLDERS_MAX} pastas`);
+        continue;
+      }
+      try {
+        if (!isDirectory(folder)) continue;
+        watchFolder(folder, skill);
+        queue.push(...subfolders(folder, skill));
+      } catch (error) {
+        if (error.code !== "ENOENT") reportLimit(error.message);
+      }
+    }
+  };
+
+  const watchTree = (folder, skill) => watchQueue([{ folder, skill }]);
+
+  watchFolder(root);
+  watchQueue(subfolders(root));
+  return {
+    close: () => {
+      for (const watcher of watchers.values()) watcher.close();
+      watchers.clear();
+    },
+  };
+};
+
+export const watchDirectory = (directory, onChange, log) => {
+  if (process.platform === "linux") return watchFolders(resolve(directory), onChange, log);
+  const watcher = watch(directory, { recursive: true }, (_event, file) => {
+    const segments = file && visibleSegments(file);
+    if (segments?.length) onChange(segments[0]);
+  });
+  return watcher.on("error", (error) => log(`skills: erro ao observar: ${error.message}`));
 };
 
 export const createSkillSync = ({ directories, connection, onStatus, log }) => {
@@ -217,12 +278,11 @@ export const createSkillSync = ({ directories, connection, onStatus, log }) => {
     for (const directory of directories) {
       if (!existsSync(directory)) continue;
       try {
-        watchers.push(...watchDirectory(directory, (name) => queue(directory, name)));
+        watchers.push(watchDirectory(directory, (name) => queue(directory, name), log));
       } catch (error) {
         log(`skills: não consegui observar ${directory}: ${error instanceof Error ? error.message : error}`);
       }
     }
-    for (const watcher of watchers) watcher.on("error", (error) => log(`skills: erro ao observar: ${error.message}`));
   };
 
   const stop = () => {
