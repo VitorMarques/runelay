@@ -11,7 +11,7 @@ mock.module("node:fs", () => ({
   ...fs,
   watch: (directory, ...rest) => {
     listeners.set(directory, rest.at(-1));
-    return { on: () => {}, close: () => listeners.delete(directory) };
+    return Object.assign(new EventEmitter(), { close: () => listeners.delete(directory) });
   },
 }));
 let sizeCheck = null;
