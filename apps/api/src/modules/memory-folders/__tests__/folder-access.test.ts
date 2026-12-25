@@ -25,6 +25,7 @@ import {
   FOLDER_RESTRICTED_DELETE_MESSAGE,
   FOLDER_RESTRICTED_MOVE_MESSAGE,
 } from "@/modules/memory-folders/constants/memory-folder.constants";
+import { findFolderView, listFolders } from "@/modules/memory-folders/repositories/memory-folder.repository";
 import { ROLE_FOLDER_ESCALATION_MESSAGE } from "@/modules/organizations/constants/role.constants";
 import { upsertSource } from "@/modules/sources/repositories/source.repository";
 import { connectGateway, textOf } from "../../../../test/gateway-helpers";
@@ -230,6 +231,56 @@ describe("reads", () => {
     expect(texts).not.toContain("Name secret");
     expect(texts).not.toContain(vault.id);
     expect((await read(as(owner), "agent-note")).status).toBe(404);
+  });
+});
+
+describe("memory count", () => {
+  test("list and detail agree per reader, with private memories, subfolders and the same ids in another team", async () => {
+    const lead = await signUp("Count Lead");
+    const listed = await joinTeam(lead, "Count Listed", "viewer");
+    const outsider = await joinTeam(lead, "Count Outsider");
+    const rival = await signUp("Count Rival");
+    db.query("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, 'member', ?)").run(
+      crypto.randomUUID(),
+      rival.organizationId,
+      outsider.userId,
+      new Date().toISOString(),
+    );
+    const tree = [
+      { id: "vault", parentId: null, shared: 1 },
+      { id: "vault-child", parentId: "vault", shared: 2 },
+      { id: "open", parentId: null, shared: 3 },
+      { id: "open-child", parentId: "open", shared: 4 },
+    ];
+    const seed = (organizationId: string, vaultRoles: string | null, extra: number, owners: string[]) => {
+      for (const { id, parentId, shared } of tree) {
+        db.query(
+          "INSERT INTO memory_folders (organization_id, id, name, color, parent_id, role_ids) VALUES (?, ?, ?, 'red', ?, ?)",
+        ).run(organizationId, id, id, parentId, id === "vault" ? vaultRoles : null);
+        for (const [index, ownerId] of [...Array<null>(shared + extra).fill(null), ...owners].entries())
+          db.query(
+            `INSERT INTO memories (organization_id, slug, name, type, body, folder_id, owner_user_id)
+             VALUES (?, ?, 'Count', 'project', '', ?, ?)`,
+          ).run(organizationId, `${id}-${index}`, id, ownerId);
+      }
+    };
+    seed(lead.organizationId, '["viewer"]', 0, [lead.userId, outsider.userId, outsider.userId]);
+    seed(rival.organizationId, null, 10, [outsider.userId]);
+
+    const counts = (organizationId: string, viewerId: string | null) => {
+      const list = listFolders(organizationId, viewerId).data ?? [];
+      const listCounts = tree.map(({ id }) => list.find((folder) => folder.id === id)?.memoryCount ?? null);
+      const detailCounts = tree.map(({ id }) => findFolderView(organizationId, id, viewerId).data?.memoryCount ?? null);
+      expect(detailCounts).toEqual(listCounts);
+      return listCounts;
+    };
+    expect(counts(lead.organizationId, lead.userId)).toEqual([2, 3, 4, 5]);
+    expect(counts(lead.organizationId, listed.userId)).toEqual([1, 2, 3, 4]);
+    expect(counts(lead.organizationId, outsider.userId)).toEqual([null, null, 5, 6]);
+    expect(counts(lead.organizationId, null)).toEqual([null, null, 3, 4]);
+    expect(counts(lead.organizationId, rival.userId)).toEqual([null, null, 3, 4]);
+    expect(counts(rival.organizationId, outsider.userId)).toEqual([12, 13, 14, 15]);
+    expect(counts(rival.organizationId, rival.userId)).toEqual([11, 12, 13, 14]);
   });
 });
 
