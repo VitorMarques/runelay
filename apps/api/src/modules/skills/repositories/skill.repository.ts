@@ -83,12 +83,11 @@ const fileKey = (files: SkillFileInput[]) =>
     [...files].sort((left, right) => left.path.localeCompare(right.path)).map(({ path, content }) => [path, content]),
   );
 
-const isSameSkill = (stored: StoredSkillRow, files: SkillFileInput[], skill: ImportedSkillInput) =>
+const sameSkillFields = (stored: StoredSkillRow, skill: ImportedSkillInput) =>
   stored.name === skill.name &&
   stored.description === skill.description &&
   stored.body === skill.body &&
-  stored.enabled === (skill.enabled ? 1 : 0) &&
-  fileKey(files) === fileKey(skill.files);
+  stored.enabled === (skill.enabled ? 1 : 0);
 
 export const listSkills = (
   organizationId: string,
@@ -361,7 +360,11 @@ export const upsertSkills = (
           skipped.push(skill.slug);
           continue;
         }
-        if (current && isSameSkill(current, storedFiles.all(organizationId, skill.slug), skill)) {
+        if (
+          current &&
+          sameSkillFields(current, skill) &&
+          fileKey(storedFiles.all(organizationId, skill.slug)) === fileKey(skill.files)
+        ) {
           unchanged.push(skill.slug);
           continue;
         }
