@@ -8,7 +8,8 @@ import {
   listLiveTools,
 } from "@/modules/connectors/services/connection.service";
 import { findSource, updateEnabled, upsertSource } from "@/modules/sources/repositories/source.repository";
-import { signUp, type TestAccount } from "../../../../../test/helpers";
+import { createAccount } from "../../../../../test/account-helpers";
+import type { TestAccount } from "../../../../../test/helpers";
 import { closedUrl, type FakeMcpServer, INLINE_SPEC, startFakeMcp, withEnv } from "../../../../../test/sources-helpers";
 
 let account: TestAccount;
@@ -20,7 +21,7 @@ const key = (name: string) => ({ organizationId: account.organizationId, name })
 
 beforeAll(async () => {
   restore = withEnv("RUNELAY_ALLOW_PRIVATE_URLS", true);
-  account = await signUp("Connections");
+  account = await createAccount("Connections");
   server = startFakeMcp();
   locked = startFakeMcp({ requireToken: true });
   upsertSource(account.organizationId, { name: "remote", config: { kind: "mcp", url: server.mcpUrl, headers: {} } });

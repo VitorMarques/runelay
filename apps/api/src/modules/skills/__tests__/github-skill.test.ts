@@ -2,6 +2,7 @@ import { afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { GithubSkillCandidate, SkillInstallView, SkillView } from "@runelay/shared";
 import { env } from "@/config/env";
 import { consumeGithubQuota, resetGithubQuota } from "@/modules/skills/middlewares/github-rate-limit";
+import { createAccount } from "../../../../test/account-helpers";
 import { body, call, createApiKey, signUp, type TestAccount } from "../../../../test/helpers";
 import { changeRole, createRole, joinTeam, memberIdOf } from "../../../../test/team-helpers";
 
@@ -129,7 +130,7 @@ test("installs the selected skill and its text assets into the authenticated org
   expect((await body(asset)).data).toEqual({ path: "references/pattern notes.md", content: "Reference content" });
   const duplicate = await install(REPOSITORY, "review");
   expect(duplicate.status).toBe(409);
-  const other = await signUp("Other Skills Owner");
+  const other = await createAccount("Other Skills Owner");
   expect((await call("/v1/skills/review", { cookie: other.cookie })).status).toBe(404);
 });
 
@@ -214,7 +215,7 @@ test("refuses oversized packages and downloads without writing a partial skill",
 
 test("installs many skills reading the tree once, and one failure does not stop the others", async () => {
   const urls = fakeGithub();
-  const owner = await signUp("Batch Owner");
+  const owner = await createAccount("Batch Owner");
   const installMany = (json: object) =>
     call("/v1/skills/github/install-many", { method: "POST", cookie: owner.cookie, json });
   expect((await installMany({ source: REPOSITORY, skills: [] })).status).toBe(400);
