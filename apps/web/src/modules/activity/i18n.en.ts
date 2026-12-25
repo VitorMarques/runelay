@@ -46,6 +46,7 @@ export const activityMessages: MessagesShape<typeof ptBR> = {
     usage: "Usage",
   },
   usage: {
+    description: "How much your agents used runelay in the period.",
     groupBy: "Group by",
     groups: {
       agent: "By agent",

@@ -80,7 +80,9 @@ function ActivityPage() {
             </span>
           )}
         </div>
-        <p className="text-[13px] text-pretty text-muted-foreground">{t("activity.description")}</p>
+        <p className="text-[13px] text-pretty text-muted-foreground">
+          {t(tab === "usage" ? "activity.usage.description" : "activity.description")}
+        </p>
         <SegmentedControl
           label={t("activity.view.label")}
           value={tab}

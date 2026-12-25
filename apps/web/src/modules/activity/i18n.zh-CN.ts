@@ -46,6 +46,7 @@ export const activityMessages: MessagesShape<typeof ptBR> = {
     usage: "用量",
   },
   usage: {
+    description: "你的智能体在该时间段内使用 runelay 的情况。",
     groupBy: "分组方式",
     groups: {
       agent: "按智能体",

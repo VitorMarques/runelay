@@ -43,6 +43,7 @@ export const activityMessages = {
     usage: "Uso",
   },
   usage: {
+    description: "Quanto seus agentes usaram o runelay no período.",
     groupBy: "Agrupar por",
     groups: {
       agent: "Por agente",
