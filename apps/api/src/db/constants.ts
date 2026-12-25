@@ -10,3 +10,4 @@ export const DATABASE_SIDECARS = ["", "-wal", "-shm"] as const;
 export const DATABASE_FILE_MODE = 0o600;
 
 export const DATA_DIR_MODE = 0o700;
+export const BUSY_TIMEOUT_MS = 100;

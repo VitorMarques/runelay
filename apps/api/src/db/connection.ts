@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync } from "node:fs";
 import { env } from "@/config/env";
 import {
+  BUSY_TIMEOUT_MS,
   DATA_DIR_MODE,
   DATABASE_FILE,
   DATABASE_FILE_MODE,
@@ -26,6 +27,7 @@ if (!existsSync(DATABASE_PATH)) closeSync(openSync(DATABASE_PATH, "a", DATABASE_
 
 export const db = new Database(DATABASE_PATH, { create: true, strict: true });
 
+db.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
 db.run("PRAGMA secure_delete = ON");
 db.run("PRAGMA journal_mode = WAL");
 

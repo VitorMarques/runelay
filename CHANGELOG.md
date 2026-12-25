@@ -7,7 +7,7 @@
 - The app recognizes the organization of an agent key again, so replacing a key with another one from the same organization no longer warns about a switch. A page that is not a runelay response no longer counts as a valid key, and the agent check reports the server as unreachable instead of passing.
 - "Switch server" shows the servers you already saved. They were listed but stayed hidden.
 - When a remote server goes down and comes back within about 15 seconds, the app reloads almost as soon as the server answers instead of waiting up to 8 seconds.
-- With a slow remote server the window appears after 1 second instead of only when the page is ready.
+- With a slow remote server the window appears after 1 second instead of only when the page is ready. If the server accepts the connection and does not answer within 30 seconds, the app tries again and then shows the usual "Couldn't reach the server" message.
 - Skill sync groups uploads by size as well as count. A skill larger than 25 MB is sent on its own, so servers with a higher import limit accept it. If the server refuses its size, the tray names the skill and it is only tried again after it changes, while the other skills keep syncing.
 - On Linux, skill sync notices changes in nested folders, including folders created or renamed while the app is open.
 
@@ -79,6 +79,7 @@
 ### Self-hosting
 
 - `.env.example` starts with only `PUBLIC_URL` and `RUNELAY_SECRET` to fill in. The optional setup and updater tokens are now commented out, because leaving them blank stopped the server from starting.
+- When another process, such as a backup, holds the database for a moment, runelay waits up to 100 ms for it. Before, a valid API key got a 401, saving failed with a 500 and the call was missing from the activity.
 
 ## v1.3.9
 
