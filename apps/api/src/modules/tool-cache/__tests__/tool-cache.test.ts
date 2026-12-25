@@ -223,7 +223,7 @@ describe("invalidation", () => {
 });
 
 describe("housekeeping", () => {
-  test("drops expired rows and keeps at most the row cap per organization", async () => {
+  test("drops expired rows and evicts the oldest insertion when timestamps tie at the row cap", async () => {
     const insert = db.query(
       `INSERT INTO tool_cache (organization_id, key, source, tool, value, expires_at, created_at)
        VALUES (?, ?, 'cached_api', 'old', 'null', ?, ?)`,
@@ -231,7 +231,7 @@ describe("housekeeping", () => {
     db.transaction(() => {
       insert.run(owner.organizationId, "expired", "2000-01-01T00:00:00.000Z", "2000-01-01T00:00:00.000Z");
       for (let index = 0; index < TOOL_CACHE_MAX_ROWS; index++) {
-        const createdAt = new Date(Date.UTC(2001, 0, 1) + index * 1000).toISOString();
+        const createdAt = index === 1 || index === 2 ? "2001-01-01T00:00:00.000Z" : "2002-01-01T00:00:00.000Z";
         insert.run(owner.organizationId, `old-${index}`, "2999-01-01T00:00:00.000Z", createdAt);
       }
     })();
@@ -242,8 +242,9 @@ describe("housekeeping", () => {
       .query<{ key: string }, [string]>("SELECT key FROM tool_cache WHERE organization_id = ? AND key LIKE 'old-%'")
       .all(owner.organizationId)
       .map((row) => row.key);
-    expect(keys).not.toContain("old-0");
-    expect(keys).toContain("old-1");
+    expect(keys).toContain("old-0");
+    expect(keys).not.toContain("old-1");
+    expect(keys).toContain("old-2");
     const expired = db
       .query<{ key: string }, [string]>("SELECT key FROM tool_cache WHERE organization_id = ? AND key = 'expired'")
       .get(owner.organizationId);
