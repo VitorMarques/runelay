@@ -52,6 +52,8 @@ test("bulk delete removes only the exact slugs of the organization", () => {
   expect(deleteMemoryRows("org-a", ["cafe", "deploy", "deploy-api", "missing"]).data).toBe(3);
   expect(indexed("org-a")).toEqual(["Deploy:org-a", "café:org-a", "deploy_api:org-a"]);
   expect(indexed("org-b")).toHaveLength(slugs.length);
+  expect(deleteMemoryRows("org-b", slugs).data).toBe(slugs.length);
+  expect(indexed("org-b")).toEqual([]);
 });
 
 test("a failed import leaves the search rows as they were", () => {

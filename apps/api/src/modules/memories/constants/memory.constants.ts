@@ -42,3 +42,5 @@ export const MEMORY_PIN_FORBIDDEN_MESSAGE = "Seu cargo não permite fixar memór
 
 export const MEMORY_PIN_API_KEY_MESSAGE =
   "Chaves de API não fixam nem desafixam memórias: use o painel, para que um agente não plante instruções para os outros.";
+
+export const MEMORY_SEARCH_MATCH_DELETE_LIMIT = 5;
