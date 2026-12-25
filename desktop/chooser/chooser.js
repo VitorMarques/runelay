@@ -300,6 +300,7 @@ const addServerCard = (server) => {
   const key = `${SERVER_PREFIX}${server.id}`;
   const card = local.cloneNode(true);
   card.removeAttribute("id");
+  card.hidden = false;
   card.querySelector(".icon-tile").replaceWith(iconTiles[server.kind === "local" ? "local" : "remote"].cloneNode(true));
   const [name, detail] = card.querySelectorAll(".copy > *");
   name.removeAttribute("data-i18n");

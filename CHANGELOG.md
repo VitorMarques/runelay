@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Desktop
+
+- "Switch server" shows the servers you already saved. They were listed but stayed hidden.
+
 ### Teams
 
 - Teams are back in the self-hosted edition: the Team menu, members, invite links, built-in and custom roles, and the `/v1/organizations/members`, `/v1/organizations/invitations`, `/v1/organizations/roles` and `/v1/invitations` endpoints.
