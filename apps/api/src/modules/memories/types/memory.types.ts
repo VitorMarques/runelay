@@ -26,7 +26,17 @@ export interface StoredMemoryRow extends Omit<MemoryContent, "slug"> {
   type: MemoryView["type"];
   pinned: 0 | 1;
   updatedAt: string;
-  ownerId: string | null;
+  visible: 0 | 1;
+}
+
+export interface AccessChange {
+  hides: boolean;
+  opens: boolean;
+}
+
+export interface RemovedMemoryRow {
+  slug: string;
+  folderId: string | null;
 }
 
 export interface SimilarMemoryView {

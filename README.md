@@ -95,6 +95,13 @@ runelay is the bridge: **one MCP endpoint, on your server**, in front of every a
 </td>
 <td><img src=".github/assets/features/setup.webp" alt="The setup guide with the one-line command and a check for each connected agent" width="100%" /></td>
 </tr>
+<tr>
+<td width="45%">
+<h3>Built for teams</h3>
+<p>Invite people with a link and give each one a role, built in or your own, that applies to the panel and to the agents. Choose what the team shares, what stays private and which roles see each memory folder.</p>
+</td>
+<td><img src=".github/assets/features/teams.webp" alt="Creating an invite link for an Engineer, then editing the permissions of the Engineer role" width="100%" /></td>
+</tr>
 </table>
 
 ## 📦 Download

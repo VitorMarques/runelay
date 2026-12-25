@@ -80,24 +80,26 @@ export const splitFrontmatter = (text) => {
   return { meta, body: text.slice(match[0].length) };
 };
 
-const isTextFile = (path, size) => {
-  if (size > FILE_MAX_BYTES || BINARY_EXTENSIONS.test(path)) return false;
-  return !readFileSync(path).subarray(0, 8000).includes(0);
-};
-
-const collectFiles = (root, directory, mtimes) =>
-  readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+const collectFiles = (root, directory, files, latestMtime) => {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (SKIPPED_DIRECTORIES.has(entry.name) || isHidden(entry.name)) continue;
     const path = join(directory, entry.name);
-    if (SKIPPED_DIRECTORIES.has(entry.name) || isHidden(entry.name)) return [];
     const stats = lstatSync(path, { throwIfNoEntry: false });
-    if (!stats || stats.isSymbolicLink()) return [];
-    if (stats.isDirectory()) return collectFiles(root, path, mtimes);
+    if (!stats || stats.isSymbolicLink()) continue;
+    if (stats.isDirectory()) {
+      latestMtime = collectFiles(root, path, files, latestMtime);
+      continue;
+    }
+    if (!stats.isFile() || stats.size > FILE_MAX_BYTES || BINARY_EXTENSIONS.test(path)) continue;
     const relativePath = relative(root, path).split(sep).join("/");
-    if (relativePath === ENTRY_FILE || relativePath.length > LIMITS.filePath) return [];
-    if (!stats.isFile() || !isTextFile(path, stats.size)) return [];
-    mtimes.push(stats.mtimeMs);
-    return [{ path: relativePath, content: readFileSync(path, "utf8") }];
-  });
+    if (relativePath === ENTRY_FILE || relativePath.length > LIMITS.filePath) continue;
+    const bytes = readFileSync(path);
+    if (bytes.subarray(0, 8000).includes(0)) continue;
+    latestMtime = Math.max(latestMtime, stats.mtimeMs);
+    if (files.length < FILES_MAX) files.push({ path: relativePath, content: bytes.toString("utf8") });
+  }
+  return latestMtime;
+};
 
 const isEntryInside = (root, entry) => {
   if (lstatSync(entry).isSymbolicLink() && !realpathSync(entry).startsWith(`${realpathSync(root)}${sep}`)) return false;
@@ -111,9 +113,10 @@ export const readSkill = (directory, name) => {
   if (!isEntryInside(root, entry)) return null;
   const slug = toSlug(name);
   if (!slug || slug.length > 120 || !SLUG_PATTERN.test(slug)) return null;
-  const mtimes = [statSync(entry).mtimeMs];
+  const entryMtime = statSync(entry).mtimeMs;
   const { meta, body } = splitFrontmatter(readFileSync(entry, "utf8"));
-  const files = collectFiles(root, root, mtimes).slice(0, FILES_MAX);
+  const files = [];
+  const latestMtime = collectFiles(root, root, files, entryMtime);
   const text = (value) => (typeof value === "string" ? value.trim() : "");
   return {
     slug,
@@ -122,7 +125,7 @@ export const readSkill = (directory, name) => {
     body: body.trim().slice(0, LIMITS.body),
     enabled: true,
     files,
-    updatedAt: new Date(Math.max(...mtimes)).toISOString(),
+    updatedAt: new Date(latestMtime).toISOString(),
   };
 };
 

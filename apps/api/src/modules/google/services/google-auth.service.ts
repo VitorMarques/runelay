@@ -19,7 +19,12 @@ import {
   brokerTokenUrl,
   encodeBrokerState,
 } from "@/modules/oauth/utils/oauth-broker";
-import { findSource, markConnected, updateOAuth, updateStatus } from "@/modules/sources/repositories/source.repository";
+import {
+  findSource,
+  markConnected,
+  revokeGoogleGrant,
+  updateOAuth,
+} from "@/modules/sources/repositories/source.repository";
 import type { OAuthState, SourceKey } from "@/modules/sources/types/source.types";
 import { guardedFetch } from "@/modules/sources/utils/guarded-fetch";
 
@@ -177,10 +182,9 @@ const refreshAccessToken = async (key: SourceKey, oauth: OAuthState, refreshToke
   const refreshed = await requestToken(oauth, { grant_type: "refresh_token", refresh_token: refreshToken });
   if (refreshed.error) {
     if ((refreshed.error.details as { error?: string } | undefined)?.error !== "invalid_grant") return refreshed;
-    updateOAuth(key, { tokens: undefined, google: { ...oauth.google, scopes: [], expiresAt: undefined } });
     const message = "O Google revogou o acesso. Conecte de novo.";
-    updateStatus(key, { status: "needs_auth", error: message });
-    return fail("NEEDS_AUTH", message);
+    const revoked = revokeGoogleGrant(key, refreshToken, message);
+    return revoked.error ? revoked : fail("NEEDS_AUTH", message);
   }
   const saved = updateOAuth(key, mergeTokens(oauth, refreshed.data, Date.now()));
   return saved.error ? saved : ok(refreshed.data.access_token ?? "");
