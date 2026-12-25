@@ -26,6 +26,7 @@ declare const self: Worker;
 
 const WASM_PAGE_BYTES = 64 * 1024;
 const QUICKJS_INITIAL_PAGES = 256;
+const WASM_OVERHEAD_BYTES = 5 * 1024 * 1024;
 
 let quickjsModule: Promise<WebAssembly.Module> | undefined;
 
@@ -65,7 +66,7 @@ const evaluate = async (
 ): Promise<Result<ExecuteOutput>> => {
   const wasmMemory = new WebAssembly.Memory({
     initial: QUICKJS_INITIAL_PAGES,
-    maximum: Math.max(QUICKJS_INITIAL_PAGES, Math.ceil(limits.memoryBytes / WASM_PAGE_BYTES)),
+    maximum: Math.max(QUICKJS_INITIAL_PAGES, Math.ceil((limits.memoryBytes + WASM_OVERHEAD_BYTES) / WASM_PAGE_BYTES)),
   });
   const quickjs = await newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmModule: compileQuickJS, wasmMemory }));
   const runtime = quickjs.newRuntime();

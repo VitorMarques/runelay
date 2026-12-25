@@ -148,6 +148,22 @@ describe("runInSandbox", () => {
     expect((await run("return 42;")).data?.result).toBe(42);
   });
 
+  test("allows allocations close to the memory limit and rejects those above it", async () => {
+    const allocate = (count: number, mebibytes: number) =>
+      `const chunks = Array.from({ length: ${count} }, () => new ArrayBuffer(${mebibytes * 1024 * 1024})); return chunks.length;`;
+    const at = (mebibytes: number) => ({ memoryBytes: mebibytes * 1024 * 1024 });
+    expect((await run(allocate(8, 3.75), at(32))).data?.result).toBe(8);
+    expect((await run(allocate(1, 31.75), at(32))).data?.result).toBe(1);
+    for (const [size, budget] of [
+      [33, 32],
+      [20, 16],
+    ] as const) {
+      const result = await run(allocate(1, size), at(budget));
+      expect(result.error?.code).toBe("EXECUTE_FAILED");
+      expect(result.error?.message).toBe(SANDBOX_MESSAGES.memory({ ...limits, ...at(budget) }));
+    }
+  });
+
   test("stops deep recursion at the stack limit", async () => {
     const result = await run("const f = (n) => f(n + 1) + 1; return f(0);");
     expect(result.error?.code).toBe("EXECUTE_FAILED");
