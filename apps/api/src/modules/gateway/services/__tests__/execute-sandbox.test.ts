@@ -164,6 +164,70 @@ describe("runInSandbox", () => {
     }
   });
 
+  test("returns a connector result that grows the wasm memory", async () => {
+    const data = "x".repeat(6_000_000);
+    const result = await runInSandbox(
+      "return (await c.big()).data;",
+      { c: { big: async () => ok(data) } },
+      EXECUTE_LIMITS,
+    );
+    expect(result.error).toBeNull();
+    expect(result.data?.result === data).toBe(true);
+  });
+
+  test("reports the memory limit for connector results above it and keeps working", async () => {
+    for (const size of [12_000_000, 40_000_000]) {
+      const big: ToolNamespace = { c: { big: async () => ok("x".repeat(size)) } };
+      const result = await runInSandbox("return (await c.big()).data.length;", big, EXECUTE_LIMITS);
+      expect(result.error).toMatchObject({ code: "EXECUTE_FAILED", message: SANDBOX_MESSAGES.memory(EXECUTE_LIMITS) });
+      expect((await run("return 42;")).data?.result).toBe(42);
+    }
+  });
+
+  test("refuses small allocations that add up past the limit after a tool call", async () => {
+    const result = await runInSandbox(
+      "await tools.github.get_user({}); return Array.from({ length: 40000 }, () => new ArrayBuffer(1024)).length;",
+      tools,
+      EXECUTE_LIMITS,
+    );
+    expect(result.error?.message).toBe(SANDBOX_MESSAGES.memory(EXECUTE_LIMITS));
+    expect((await run("return 42;")).data?.result).toBe(42);
+  });
+
+  test("keeps every tool call when the wasm memory grows while they are created", async () => {
+    for (const mebibytes of [8, 9, 10, 11, 12]) {
+      const result = await run(
+        `const kept = Array.from({ length: ${mebibytes * 990} }, (_, index) => "x".repeat(1000) + index);
+        const calls = Array.from({ length: 3000 }, () => tools.github.get_user({}));
+        return (await Promise.all(calls)).filter(({ data }) => data.id === 7).length;`,
+        EXECUTE_LIMITS,
+      );
+      expect(result.error).toBeNull();
+      expect(result.data?.result).toBe(3000);
+    }
+  });
+
+  test("keeps a thrown null as it is while memory is available", async () => {
+    expect((await run("throw null;")).error?.message).toBe("null");
+  });
+
+  test("drops a worker that reports a crashed teardown", async () => {
+    const crashed = fail("EXECUTE_FAILED", "original error");
+    const terminate = spyOn(Worker.prototype, "terminate");
+    const postMessage = spyOn(Worker.prototype, "postMessage").mockImplementationOnce(function (this: Worker) {
+      this.onmessage?.(new MessageEvent("message", { data: { type: "done", result: crashed, healthy: false } }));
+    });
+    try {
+      expect(await run("return 1;")).toEqual(crashed);
+      expect(terminate).toHaveBeenCalledTimes(1);
+      expect((await run("return 42;")).data?.result).toBe(42);
+      expect(terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      terminate.mockRestore();
+      postMessage.mockRestore();
+    }
+  });
+
   test("stops deep recursion at the stack limit", async () => {
     const result = await run("const f = (n) => f(n + 1) + 1; return f(0);");
     expect(result.error?.code).toBe("EXECUTE_FAILED");

@@ -26,6 +26,7 @@
 
 ### Connectors
 
+- `execute` no longer fails with an internal `Aborted(...)` error when a connector returns a few MB of data. Results that fit in the memory limit are returned, and larger ones get the message about the limit.
 - Searching tools waits at most 5 seconds for a connector that is still opening. It keeps opening in the background and shows up in a later search, so one stuck connector no longer holds the others for a minute or more. Opening a remote or local MCP connector now gives up after 2 minutes.
 - Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
 - Saving a connector in "Settings" keeps the query parameters of an OpenAPI connection and the exact arguments of a local command, including empty ones and those with spaces. The command field accepts quotes, and an unclosed quote shows an error instead of being saved.

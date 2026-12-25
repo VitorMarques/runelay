@@ -13,10 +13,14 @@ export type SandboxStop = "cpu" | "wall";
 
 export type SandboxManifest = Record<string, string[] | null>;
 
+export interface SandboxOutcome {
+  result: Result<ExecuteOutput>;
+  healthy: boolean;
+}
+
 export type SandboxToWorker =
   | { type: "run"; code: string; manifest: SandboxManifest; limits: SandboxLimits }
   | { type: "reply"; id: number; text: string };
 
 export type SandboxToHost =
-  | { type: "call"; id: number; source: string; name: string; args: string }
-  | { type: "done"; result: Result<ExecuteOutput> };
+  { type: "call"; id: number; source: string; name: string; args: string } | ({ type: "done" } & SandboxOutcome);
