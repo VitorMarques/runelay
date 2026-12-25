@@ -17,6 +17,7 @@
 
 - Teams are back in the self-hosted edition: the Team menu, members, invite links, built-in and custom roles, and the `/v1/organizations/members`, `/v1/organizations/invitations`, `/v1/organizations/roles` and `/v1/invitations` endpoints.
 - An invite bound to an email opens sign-up for that address when `ALLOW_SIGNUP` is off, as long as the person who created it can still invite and the server admin belongs to that organization. The panel says when an invite only works for people who already have an account.
+- When the member list fails to load, the page shows the error and a "Try again" button that keeps the search and filter. The member search uses at most the first 120 characters.
 - Signing in opens the newest team you joined instead of your empty personal organization, and `runelay login` shows which organization the computer will use.
 - An invite opened in the wrong account shows the signed-in email and lets you use another account.
 - If your active organization changes, for example because you were removed from a team, the panel reloads and refuses a save meant for the previous one.

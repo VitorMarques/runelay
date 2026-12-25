@@ -30,6 +30,8 @@ export const teamsMessages: MessagesShape<typeof ptBR> = {
     columns: { member: "Member", role: "Role", joined: "Joined", actions: "Actions" },
     emptyTitle: "Nobody here",
     emptyDescription: "Try another search or filter.",
+    loadFailed: "Couldn't load the members.",
+    retry: "Try again",
     actions: "Actions for {name}",
     you: "you",
     changeRole: "Change {name}'s role",
