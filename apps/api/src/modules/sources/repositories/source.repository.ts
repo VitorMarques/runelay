@@ -118,6 +118,18 @@ export const listSources = (organizationId: string, viewerId?: string | null): R
   return ok(sources);
 };
 
+export const listEnabledSources = (organizationId: string, viewerId: string | null) =>
+  attemptSync(
+    () =>
+      db
+        .query<Pick<Source, "organizationId" | "name" | "status" | "toolCount">, [string, string | null]>(
+          `SELECT organization_id AS organizationId, name, status, tool_count AS toolCount
+           FROM sources WHERE organization_id = ? AND enabled = 1 AND ${visibleTo("sources")} ORDER BY name`,
+        )
+        .all(organizationId, viewerId),
+    "STORAGE_FAILED",
+  );
+
 export const listSourceViews = (
   organizationId: string,
   status?: SourceStatus,

@@ -7,7 +7,7 @@ import { connectGoogle } from "@/modules/google/clients/google.client";
 import {
   findSource,
   isSourceHidden,
-  listSources,
+  listEnabledSources,
   updateStatus,
 } from "@/modules/sources/repositories/source.repository";
 import type { Source, SourceKey } from "@/modules/sources/types/source.types";
@@ -85,15 +85,14 @@ export const listLiveTools = async (
   organizationId: string,
   viewerId: string | null = null,
 ): Promise<Result<Tool[]>> => {
-  const sources = listSources(organizationId, viewerId);
+  const sources = listEnabledSources(organizationId, viewerId);
   if (sources.error) return sources;
-  const enabled = sources.data.filter((source) => source.enabled);
   await Promise.all(
-    enabled
+    sources.data
       .filter((source) => !live.has(liveKey(source)) && source.status !== "needs_auth")
       .map((source) => connectOnDemand(source)),
   );
-  return ok(enabled.flatMap((source) => live.get(liveKey(source))?.tools ?? []));
+  return ok(sources.data.flatMap((source) => live.get(liveKey(source))?.tools ?? []));
 };
 
 const disabledSource = (name: string) => fail("TOOL_NOT_FOUND", `A conexão "${name}" está desativada.`);

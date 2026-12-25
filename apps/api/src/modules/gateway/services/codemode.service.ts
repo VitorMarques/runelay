@@ -26,7 +26,7 @@ import {
   schemaToType,
   toIdentifier,
 } from "@/modules/gateway/utils/schema-to-typescript";
-import { listSourceViews } from "@/modules/sources/services/source.service";
+import { listEnabledSources } from "@/modules/sources/repositories/source.repository";
 
 type BuiltinNamespace = keyof typeof BUILTIN_NAMESPACES;
 
@@ -54,8 +54,8 @@ const toolDeclaration = ({ name, description, inputSchema }: Tool) =>
 
 const withResultType = (declaration: string) => ok({ types: `${RESULT_TYPE}\n\n${declaration}` });
 
-export const connectorSources = <T extends { name: string; enabled: boolean }>(sources: T[]) =>
-  sources.filter(({ name, enabled }) => enabled && !isBuiltin(name));
+export const connectorSources = <T extends { name: string }>(sources: T[]) =>
+  sources.filter(({ name }) => !isBuiltin(name));
 
 export const codemodeNamespace = (caller: GatewayCaller, { sources, toolsOf }: ConnectorCatalog): ToolSet => ({
   search: trackedMethod(
@@ -126,8 +126,8 @@ export const codemodeNamespace = (caller: GatewayCaller, { sources, toolsOf }: C
 });
 
 export const executeDescription = ({ organizationId, viewerId }: GatewayCaller) => {
-  const views = listSourceViews(organizationId, undefined, viewerId);
-  const sourceLines = connectorSources(views.data ?? []).map(
+  const listed = listEnabledSources(organizationId, viewerId);
+  const sourceLines = connectorSources(listed.data ?? []).map(
     ({ name, status, toolCount }) =>
       `- ${toIdentifier(name)}: ${SOURCE_STATUS_LINES[status]}${status === "ok" ? `, ${toolCount} tools` : ""}`,
   );
