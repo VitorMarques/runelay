@@ -10,6 +10,8 @@ import {
 
 const valid = (name, id = null) => ({ status: "valid", organization: { id, name } });
 
+const envelope = (data, error = null) => Response.json({ data, error });
+
 const statusFetch = (responses) => async (url, init) => {
   const key = init.headers.authorization.replace("Bearer ", "");
   const response = responses[key];
@@ -19,15 +21,61 @@ const statusFetch = (responses) => async (url, init) => {
 
 test("the key status carries a sanitized organization name", async () => {
   const request = statusFetch({
-    ours: Response.json({ organizationName: "Acme‮\n  Corp", sources: 1, memories: 2, skills: 3 }),
+    ours: envelope({ organizationId: "org_1", organizationName: "Acme\u202e\n  Corp", sources: 1, memories: 2, skills: 3 }),
+    forbidden: new Response("nope", { status: 403 }),
     down: new Response("bad gateway", { status: 502 }),
     offline: new Error("network"),
   });
   const options = { timeoutMs: 1000, fetch: request };
-  expect(await readKeyStatus("https://app.runelay.com", "ours", options)).toEqual(valid("Acme Corp"));
+  expect(await readKeyStatus("https://app.runelay.com", "ours", options)).toEqual(valid("Acme Corp", "org_1"));
   expect(await readKeyStatus("https://app.runelay.com", "theirs", options)).toEqual({ status: "invalid", organization: null });
+  expect((await readKeyStatus("https://app.runelay.com", "forbidden", options)).status).toBe("invalid");
   expect((await readKeyStatus("https://app.runelay.com", "down", options)).status).toBe("unreachable");
   expect((await readKeyStatus("https://app.runelay.com", "offline", options)).status).toBe("unreachable");
+});
+
+test("a server that does not send the organization id yet is still a valid key", async () => {
+  const request = statusFetch({ older: envelope({ organizationName: "Acme", sources: 0, memories: 0, skills: 0 }) });
+  expect(await readKeyStatus("https://app.runelay.com", "older", { timeoutMs: 1000, fetch: request })).toEqual(valid("Acme"));
+});
+
+test.each([
+  ["html", () => new Response("<!doctype html>", { headers: { "content-type": "text/html" } })],
+  ["an empty body", () => new Response("")],
+  ["null", () => Response.json(null)],
+  ["a flat body", () => Response.json({ organizationId: "org_1", organizationName: "Acme" })],
+  ["null data", () => envelope(null)],
+  ["array data", () => envelope([])],
+  ["text data", () => envelope("ok")],
+  ["no organization name", () => envelope({ organizationId: "org_1" })],
+  ["a blank organization name", () => envelope({ organizationId: "org_1", organizationName: " " })],
+  ["a non-text organization id", () => envelope({ organizationId: 1, organizationName: "Acme" })],
+  ["an error next to the data", () => envelope({ organizationId: "org_1", organizationName: "Acme" }, { code: "INTERNAL" })],
+  ["no error field", () => Response.json({ data: { organizationId: "org_1", organizationName: "Acme" } })],
+])("a 200 with %s is not a valid key", async (_label, respond) => {
+  const options = { timeoutMs: 1000, fetch: async () => respond() };
+  expect(await readKeyStatus("https://app.runelay.com", "key", options)).toEqual({ status: "malformed", organization: null });
+});
+
+test("the envelope tells a renamed organization from another one with the same name", async () => {
+  const request = statusFetch({
+    first: envelope({ organizationId: "org_1", organizationName: "Acme" }),
+    renamed: envelope({ organizationId: "org_1", organizationName: "Renamed" }),
+    other: envelope({ organizationId: "org_2", organizationName: "Acme" }),
+  });
+  const read = (key) => readKeyStatus("https://app.runelay.com", key, { timeoutMs: 1000, fetch: request });
+  const [first, renamed, other] = await Promise.all(["first", "renamed", "other"].map(read));
+  expect(organizationChanged(first, renamed)).toBe(false);
+  expect(organizationChanged(first, other)).toBe(true);
+});
+
+test("a stored key that cannot be identified still asks before the switch", () => {
+  const malformed = { status: "malformed", organization: null };
+  const approval = keyApproval({ trustedOrigin: true, current: malformed, next: valid("Acme", "org_1") });
+  expect(approval).toEqual({ organizationChanged: true, required: true, confirmed: false });
+  expect(canStoreKey(approval)).toBe(false);
+  expect(organizationChanged(valid("Acme"), malformed)).toBe(false);
+  expect(organizationChanged({ status: "unreachable", organization: null }, valid("Acme"))).toBe(false);
 });
 
 test("organization labels drop control characters and stay short", () => {

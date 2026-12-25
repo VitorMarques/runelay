@@ -33,6 +33,10 @@
 - A root memory folder can be restricted to some roles, from the folder dialog or with `PATCH /v1/memory-folders/:id/access`. People without one of those roles, and their agents, no longer see the folder, its subfolders, its memories or their activity. Owner and Admin always see everything.
 - Moving a team memory between folders with different access follows the access it changes: hiding it from a role requires permission to delete memories, and showing it to more roles requires managing roles, from the panel. A bulk move is applied in full or not at all.
 
+### Desktop
+
+- The app recognizes the organization of an agent key again, so replacing a key with another one from the same organization no longer warns about a switch. A page that is not a runelay response no longer counts as a valid key.
+
 ## v1.3.9
 
 ### Connectors
