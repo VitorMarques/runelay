@@ -64,6 +64,7 @@
 
 - Importing or syncing a `SKILL.md` no longer cuts the frontmatter at a line that only starts with `---`, such as `---note: text`.
 - A skill added from a file as private is private from the first save, and no longer needs permission to delete skills. The panel uses the new `POST /v1/skills/upload/private`; on an older server it fails without saving anything.
+- Adding skills from a GitHub link is up to four times faster: files of all chosen skills download together, up to 16 at a time. When GitHub answers that the limit was reached, runelay stops asking for more files.
 
 ### Policies
 
