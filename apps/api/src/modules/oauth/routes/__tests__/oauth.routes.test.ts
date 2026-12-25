@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { OAuthStartView } from "@runelay/shared";
 import { createOAuthProvider } from "@/modules/oauth/providers/oauth-client.provider";
-import { completeLogin } from "@/modules/oauth/services/oauth.service";
+import * as oauthService from "@/modules/oauth/services/oauth.service";
 import { issueLoginState } from "@/modules/oauth/utils/login-state";
 import { findSource, findSourceView, updateOAuth } from "@/modules/sources/repositories/source.repository";
 import { connectGateway, textOf } from "../../../../../test/gateway-helpers";
@@ -106,8 +106,32 @@ test("a late provider error does not undo a login that finished or is finishing"
   const failed = "/connectors/guarded?oauth=done&oauth_error=Expired";
   const done = "/connectors/guarded?oauth=done";
   expect((await callback(failure)).headers.get("location")).toBe(failed);
-  const replies = await Promise.all([callback(`state=${state}&code=${GOOD_CODE}`), callback(failure)]);
-  expect(replies.map((reply) => reply.headers.get("location"))).toEqual([done, done]);
+  const tokenRequested = Promise.withResolvers<string>();
+  const tokenReleased = Promise.withResolvers<void>();
+  const loginChecked = Promise.withResolvers<string>();
+  const { loginAlreadyCompleted } = oauthService;
+  const check = spyOn(oauthService, "loginAlreadyCompleted").mockImplementation((...args) => {
+    const completed = loginAlreadyCompleted(...args);
+    loginChecked.resolve("login checked");
+    return completed;
+  });
+  server.hooks.beforeToken = () => {
+    tokenRequested.resolve("token requested");
+    return tokenReleased.promise;
+  };
+  try {
+    const login = callback(`state=${state}&code=${GOOD_CODE}`);
+    expect(await Promise.race([tokenRequested.promise, login])).toBe("token requested");
+    const lateError = callback(failure);
+    expect(await Promise.race([loginChecked.promise, lateError])).toBe("login checked");
+    tokenReleased.resolve();
+    const replies = await Promise.all([login, lateError]);
+    expect(replies.map((reply) => reply.headers.get("location"))).toEqual([done, done]);
+  } finally {
+    tokenReleased.resolve();
+    server.hooks.beforeToken = undefined;
+    check.mockRestore();
+  }
   expect((await callback(failure)).headers.get("location")).toBe(done);
   const retry = await startState();
   const refused = await callback(`state=${retry}&error=access_denied`);
@@ -129,7 +153,7 @@ test("start explains when the provider refuses to register this server", async (
 });
 
 test("complete login refuses non mcp sources", async () => {
-  const result = await completeLogin({ organizationId: account.organizationId, name: "spec" }, GOOD_CODE, {
+  const result = await oauthService.completeLogin({ organizationId: account.organizationId, name: "spec" }, GOOD_CODE, {
     nonce: "x",
     userId: account.userId,
   });
