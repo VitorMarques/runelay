@@ -40,4 +40,48 @@ export const activityMessages: MessagesShape<typeof ptBR> = {
     failed: "Failed",
     cached: "cache",
   },
+  view: {
+    label: "View",
+    calls: "Calls",
+    usage: "Usage",
+  },
+  usage: {
+    description: "How much your agents used runelay in the period.",
+    groupBy: "Group by",
+    groups: {
+      agent: "By agent",
+      member: "By member",
+    },
+    period: "Period",
+    days: "{count} days",
+    sort: "Sort by",
+    sorts: {
+      calls: "Most calls",
+      errors: "Most errors",
+      tokens: "Most tokens",
+      lastUsed: "Most recent",
+    },
+    search: {
+      agent: "Search agent",
+      member: "Search member",
+    },
+    columns: {
+      agent: "Agent",
+      member: "Member",
+      calls: "Calls",
+      errors: "Errors",
+      tokens: "Tokens",
+      lastUsed: "Last used",
+    },
+    tokensHint: "Estimate of what runelay sent back to the agent. It does not include the conversation with the model.",
+    removed: {
+      agent: "Removed key",
+      member: "Removed member",
+    },
+    noUser: "No user",
+    emptyTitle: "No usage in this period",
+    emptyDescription: "When an agent uses runelay, its usage shows up here.",
+    emptyFilteredTitle: "Nothing matches this search",
+    emptyFilteredDescription: "Try another name or a longer period.",
+  },
 };

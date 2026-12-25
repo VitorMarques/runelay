@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { GoogleConfig } from "@runelay/shared";
+import { db } from "@/db/connection";
 import { GOOGLE_BASE_SCOPES, GOOGLE_SERVICE_SCOPES } from "@/modules/google/constants/google.constants";
 import {
   buildGoogleAuthorizationUrl,
@@ -15,6 +16,7 @@ import {
   findSource,
   findSourceView,
   updateOAuth,
+  updateStatus,
   upsertSource,
 } from "@/modules/sources/repositories/source.repository";
 import {
@@ -267,7 +269,49 @@ test("a revoked refresh token marks the source as needing auth", async () => {
   expect(result.error?.code).toBe("NEEDS_AUTH");
   expect(oauth().tokens).toBeUndefined();
   expect(oauth().google).toMatchObject({ scopes: [], email: "ana@example.com" });
+  expect(oauth().google?.expiresAt).toBeUndefined();
   expect(findSourceView(key()).data?.status).toBe("needs_auth");
+});
+
+test("a failed revocation keeps the previous state and can be retried", async () => {
+  updateOAuth(key(), {
+    tokens: { access_token: "stale", token_type: "Bearer", refresh_token: "revoked" },
+    google: { scopes: scopesFor(CONFIG.services), expiresAt: 1 },
+  });
+  updateStatus(key(), { status: "ok", error: null });
+  const before = findSource(key()).data;
+  db.run(`CREATE TEMP TRIGGER reject_revocation BEFORE UPDATE OF status ON sources
+    WHEN NEW.status = 'needs_auth' BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END`);
+  try {
+    const result = await getGoogleAccessToken(key());
+    expect(result.error?.code).toBe("STORAGE_FAILED");
+    expect(findSource(key()).data).toEqual(before);
+  } finally {
+    db.run("DROP TRIGGER reject_revocation");
+  }
+  expect((await getGoogleAccessToken(key())).error?.code).toBe("NEEDS_AUTH");
+  expect(oauth().tokens).toBeUndefined();
+  expect(oauth().google).toEqual({ scopes: [] });
+  expect(findSourceView(key()).data?.status).toBe("needs_auth");
+});
+
+test("a late invalid_grant does not revoke a replacement login", async () => {
+  updateOAuth(key(), {
+    tokens: { access_token: "old", token_type: "Bearer", refresh_token: "revoked" },
+    google: { scopes: [], expiresAt: 1 },
+  });
+  google.tokenReply = () => {
+    updateOAuth(key(), {
+      tokens: { access_token: "new", token_type: "Bearer", refresh_token: GOOGLE_REFRESH },
+      google: { scopes: ["openid"], expiresAt: Date.now() + 600_000 },
+    });
+    updateStatus(key(), { status: "ok", error: null });
+    return { status: 400, body: { error: "invalid_grant" } };
+  };
+  expect((await getGoogleAccessToken(key())).error?.code).toBe("OAUTH_FAILED");
+  expect((await getGoogleAccessToken(key())).data).toBe("new");
+  expect(oauth().google?.scopes).toEqual(["openid"]);
+  expect(findSourceView(key()).data?.status).toBe("ok");
 });
 
 test("other refresh failures do not drop the tokens", async () => {

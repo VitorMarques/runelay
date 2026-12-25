@@ -48,7 +48,7 @@ export const memoriesRoutes = new Hono<AppEnv>()
   )
   .get("/graph", (c) => respond(c, describeMemoryGraph(c.var.organizationId, c.var.viewerId)))
   .post("/bulk/folder", requirePermission("memories.write"), validate("json", bulkMemoryFolderSchema), (c) =>
-    respond(c, moveMemories(c.var.organizationId, c.req.valid("json"), c.var.viewerId)),
+    respond(c, moveMemories(c.var.organizationId, c.req.valid("json"), c.var.viewerId, c.var.authMethod)),
   )
   .patch(
     "/bulk/visibility",
@@ -75,7 +75,7 @@ export const memoriesRoutes = new Hono<AppEnv>()
     }
     const allowed = await allowVisibility(input.visibility, c.var.viewerId);
     if (allowed.error) return respond(c, allowed);
-    return respond(c, updateMemory(c.var.organizationId, c.req.param("slug"), input, c.var.viewerId));
+    return respond(c, updateMemory(c.var.organizationId, c.req.param("slug"), input, c.var.viewerId, c.var.authMethod));
   })
   .delete("/:slug", requirePermission("memories.delete"), (c) =>
     respond(c, deleteMemory(c.var.organizationId, c.req.param("slug"), c.var.viewerId)),

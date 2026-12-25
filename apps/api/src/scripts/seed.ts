@@ -18,7 +18,11 @@ const organization = ensurePersonalOrganization(userId);
 if (organization.error || !organization.data) throw new Error(organization.error?.message ?? "Organização não criada");
 
 for (const source of SEED_SOURCES) {
-  const created = await createSource(organization.data, source, { authMethod: "session", role: "owner" });
+  const created = await createSource(organization.data, source, {
+    authMethod: "session",
+    role: "owner",
+    viewerId: userId,
+  });
   console.log(`${source.name}: ${created.error ? created.error.message : created.data.status}`);
 }
 
