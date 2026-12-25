@@ -293,6 +293,35 @@ export const updateOAuth = (key: SourceKey, patch: Partial<OAuthState>): Result<
   );
 };
 
+export const revokeGoogleGrant = (key: SourceKey, refreshToken: string, message: string): Result<null> => {
+  const revoked = attemptSync(
+    () =>
+      db
+        .transaction(() => {
+          const current = findSource(key);
+          if (current.error) return current;
+          const { oauth } = current.data;
+          if (oauth.tokens?.refresh_token !== refreshToken)
+            return fail("OAUTH_FAILED", "A conexão do Google mudou. Tente de novo.");
+          const cleared = {
+            ...oauth,
+            tokens: undefined,
+            google: { ...oauth.google, scopes: [], expiresAt: undefined },
+          };
+          const { changes } = db
+            .query(
+              `UPDATE sources SET oauth = ?, status = 'needs_auth', error = ?, updated_at = ${SQL_NOW}
+               WHERE organization_id = ? AND name = ?`,
+            )
+            .run(seal(cleared, sealedAt(key.organizationId, key.name, "oauth")), message, key.organizationId, key.name);
+          return changes === 1 ? ok(null) : fail("STORAGE_FAILED");
+        })
+        .immediate(),
+    "STORAGE_FAILED",
+  );
+  return revoked.error ? fail("STORAGE_FAILED") : revoked.data;
+};
+
 export const updateStatus = ({ organizationId, name }: SourceKey, { status, error, toolCount }: SourceStatusUpdate) =>
   write(() =>
     db
