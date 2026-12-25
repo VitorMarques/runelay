@@ -49,6 +49,7 @@ const WRITE_ROUTES: [string, string][] = [
   ["POST", "/v1/skills"],
   ["POST", "/v1/skills/import"],
   ["POST", "/v1/skills/upload"],
+  ["POST", "/v1/skills/upload/private"],
   ["POST", "/v1/skills/github/install"],
   ["POST", "/v1/skills/github/install-many"],
   ["PATCH", "/v1/skills/team-flow"],

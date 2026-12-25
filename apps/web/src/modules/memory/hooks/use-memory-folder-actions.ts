@@ -4,6 +4,7 @@ import { translate, translateError } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import {
   createMemoryFolder,
+  createRestrictedMemoryFolder,
   deleteMemoryFolder,
   memoryFoldersQuery,
   updateMemoryFolder,
@@ -27,13 +28,8 @@ interface CreateFolderInput {
   roleIds?: string[] | null;
 }
 
-const createWithAccess = async ({ input, roleIds }: CreateFolderInput) => {
-  const folder = await createMemoryFolder(input);
-  if (!roleIds) return folder;
-  return updateMemoryFolderAccess(folder.id, { roleIds }).catch((error: unknown) => {
-    throw new MemoryFolderAccessError(folder, error);
-  });
-};
+const createWithAccess = ({ input, roleIds }: CreateFolderInput) =>
+  roleIds ? createRestrictedMemoryFolder({ ...input, roleIds }) : createMemoryFolder(input);
 
 const updateWithAccess = async ({ id, input, roleIds }: MemoryFolderChange) => {
   const folder = input && (await updateMemoryFolder(id, input));

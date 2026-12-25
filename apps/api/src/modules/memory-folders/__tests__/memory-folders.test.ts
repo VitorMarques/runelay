@@ -176,6 +176,45 @@ describe("memories in folders", () => {
     expect(page.data.items[0]?.folderId).not.toBeUndefined();
   });
 
+  test("pages through ties across subfolders in a stable order, inside the organization", async () => {
+    const outsider = await signUp("Folder Outsider");
+    const root = (await folder(owner, { name: "Ties", color: "red" })).data;
+    const left = (await folder(owner, { name: "Left", color: "red", parentId: root.id })).data;
+    const right = (await folder(owner, { name: "Right", color: "red", parentId: root.id })).data;
+    const empty = (await folder(owner, { name: "Hollow", color: "red" })).data;
+    const filed = [right, root, left, root, right, left].map(({ id }, index) => ({ slug: `tie-${index}`, id }));
+    for (const { slug, id } of filed) await memory(owner, slug, { folderId: id });
+    await memory(outsider, "tie-foreign");
+    db.query("UPDATE memories SET folder_id = ? WHERE slug = 'tie-foreign'").run(left.id);
+    const list = async (account: TestAccount, query: string) =>
+      (await body<Page<MemoryListItemView>>(await call(`/v1/memories?${query}`, { cookie: account.cookie }))).data;
+    const pages = async (query: string) => {
+      const found: string[] = [];
+      for (let cursor: number | null = 0; cursor !== null; ) {
+        const page: Page<MemoryListItemView> = await list(owner, `folder=${root.id}&limit=2&cursor=${cursor}${query}`);
+        expect(page.total).toBe(filed.length);
+        found.push(...page.items.map(({ slug }) => slug));
+        cursor = page.nextCursor;
+      }
+      return found;
+    };
+    const tie = (pinned: number) =>
+      db.query("UPDATE memories SET pinned = ?, updated_at = '2026-01-01' WHERE slug LIKE 'tie-%'").run(pinned);
+    const byFolder = [root, left, right]
+      .map(({ id }) => id)
+      .sort()
+      .flatMap((id) => filed.filter((item) => item.id === id).map(({ slug }) => slug));
+
+    tie(0);
+    expect(await pages("")).toEqual(byFolder);
+    expect((await pages("&query=tie")).sort()).toEqual(filed.map(({ slug }) => slug));
+    tie(1);
+    expect(await pages("&pinned=true")).toEqual(filed.map(({ slug }) => slug).reverse());
+    expect(await list(owner, `folder=${empty.id}`)).toEqual({ items: [], total: 0, nextCursor: null });
+    expect((await list(outsider, `folder=${root.id}`)).total).toBe(0);
+    expect((await list(outsider, `folder=${left.id}`)).items.map(({ slug }) => slug)).toEqual(["tie-foreign"]);
+  });
+
   test("folder counts respect the viewer", async () => {
     const mine = (await folders(owner)).find((item) => item.id === research.id);
     const theirs = (await folders(teammate)).find((item) => item.id === research.id);

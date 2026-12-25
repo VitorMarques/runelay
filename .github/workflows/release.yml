@@ -12,6 +12,10 @@ on:
         description: "Also move the latest image tag to this version"
         type: boolean
         default: false
+      local_mac:
+        description: "Build macOS locally and publish later with the local mac workflow"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: github.event_name == 'workflow_dispatch'
         with:
           persist-credentials: false
       - name: Create the tag
@@ -128,15 +133,10 @@ jobs:
   desktop:
     needs: tag
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            target: mac
-          - os: ubuntu-latest
-            target: linux
-          - os: windows-latest
-            target: win
-    runs-on: ${{ matrix.os }}
+        target: ${{ fromJSON(inputs.local_mac && '["linux","win"]' || '["mac","linux","win"]') }}
+    runs-on: ${{ matrix.target == 'mac' && 'macos-latest' || matrix.target == 'win' && 'windows-latest' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:
@@ -162,6 +162,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: desktop-${{ matrix.target }}
+          compression-level: 0
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.zip
@@ -173,6 +174,7 @@ jobs:
 
   release:
     needs: [image, desktop]
+    if: ${{ !inputs.local_mac }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,13 +1,14 @@
-import { UserSearch01Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, UserSearch01Icon } from "@hugeicons/core-free-icons";
 import type { MeView } from "@runelay/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { StaggerIn } from "@/components/layout/stagger-in";
 import { StaggerItem } from "@/components/layout/stagger-item";
+import { Button } from "@/components/ui/action/button";
 import { EmptyState } from "@/components/ui/display/empty-state";
 import { Skeleton } from "@/components/ui/display/skeleton";
 import { UI_REDUCED_MOTION, UI_SPRING } from "@/components/ui/display/spring";
-import { useT } from "@/lib/i18n";
+import { translateError, useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { type TeamFilter, teamQuery } from "@/modules/teams/api/teams.api";
 import { MEMBER_GRID } from "@/modules/teams/constants/teams.constants";
@@ -25,7 +26,28 @@ const SKELETON_ROWS = ["a", "b", "c"];
 export function MemberTable({ me, filter }: MemberTableProps) {
   const t = useT();
   const still = useReducedMotion();
-  const { data: entries, isPlaceholderData } = useQuery({ ...teamQuery(filter), placeholderData: keepPreviousData });
+  const {
+    data: entries,
+    error,
+    isPlaceholderData,
+    refetch,
+  } = useQuery({ ...teamQuery(filter), placeholderData: keepPreviousData });
+
+  if (!entries && error)
+    return (
+      <div role="alert">
+        <EmptyState
+          icon={Alert02Icon}
+          title={t("teams.members.loadFailed")}
+          description={translateError(error)}
+          action={
+            <Button type="button" variant="glass" size="sm" onClick={() => void refetch()}>
+              {t("teams.members.retry")}
+            </Button>
+          }
+        />
+      </div>
+    );
 
   if (!entries)
     return (

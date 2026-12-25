@@ -1,7 +1,7 @@
-import { createHash, createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MANIFEST_NAME, SIGNATURE_NAME } from "../update.js";
+import { MANIFEST_NAME, sha256File, SIGNATURE_NAME } from "../update.js";
 
 const INSTALLERS = /^runelay-(mac|win|linux)-[A-Za-z0-9_]+\.(dmg|zip|exe|AppImage)$/;
 
@@ -29,10 +29,11 @@ if (installers.length === 0) {
   process.exit(1);
 }
 
-const manifest = installers
-  .map((name) => `${createHash("sha256").update(readFileSync(join(directory, name))).digest("hex")}  ${name}`)
-  .join("\n")
-  .concat("\n");
+let manifest = "";
+for (const name of installers) {
+  const hash = await sha256File(join(directory, name));
+  manifest += `${hash}  ${name}\n`;
+}
 const signature = sign(null, Buffer.from(manifest, "utf8"), createPrivateKey(secret)).toString("base64");
 writeFileSync(join(directory, MANIFEST_NAME), manifest);
 writeFileSync(join(directory, SIGNATURE_NAME), `${signature}\n`);

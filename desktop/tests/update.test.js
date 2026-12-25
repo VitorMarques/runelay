@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -33,6 +34,26 @@ const respond = (routes) => async (url) => {
   if (body === undefined) return new Response("nope", { status: 404 });
   return typeof body === "string" ? new Response(body) : Response.json(body);
 };
+
+test("the release script signs only installers in filename order with a trailing newline", () => {
+  const directory = mkdtempSync(join(tmpdir(), "runelay-sign-"));
+  try {
+    const bytes = Buffer.alloc(256 * 1024 + 1, 0xff);
+    writeFileSync(join(directory, "runelay-win-x64.exe"), bytes);
+    writeFileSync(join(directory, "runelay-mac-arm64.zip"), "zip");
+    writeFileSync(join(directory, "runelay-win-x64.exe.blockmap"), "ignored");
+    execFileSync("node", [join(import.meta.dirname, "../scripts/sign-update-manifest.js"), directory], {
+      env: { ...process.env, RUNELAY_UPDATE_SIGNING_KEY: privateKey.export({ type: "pkcs8", format: "pem" }) },
+    });
+    const expected =
+      `${createHash("sha256").update("zip").digest("hex")}  runelay-mac-arm64.zip\n` +
+      `${createHash("sha256").update(bytes).digest("hex")}  runelay-win-x64.exe\n`;
+    expect(readFileSync(join(directory, "SHA256SUMS"), "utf8")).toBe(expected);
+    expect(readFileSync(join(directory, "SHA256SUMS.sig"), "utf8")).toBe(`${signed(privateKey, expected)}\n`);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("a manifest signed with the embedded key yields the installer hashes", () => {
   const verified = verifyManifest({ manifest, signature: signed(), publicKey: publicPem });
