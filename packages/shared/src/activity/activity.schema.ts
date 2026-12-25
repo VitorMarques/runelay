@@ -14,6 +14,17 @@ export const activityCallsSchema = paginationSchema.extend({
   query: z.string().trim().min(1).max(120).optional(),
 });
 
+export const ACTIVITY_USAGE_GROUPS = ["agent", "member"] as const;
+
+export const ACTIVITY_USAGE_SORTS = ["calls", "errors", "tokens"] as const;
+
+export const activityUsageSchema = paginationSchema.extend({
+  days: activityRangeSchema.shape.days,
+  groupBy: z.enum(ACTIVITY_USAGE_GROUPS).default("agent"),
+  sort: z.enum(ACTIVITY_USAGE_SORTS).default("calls"),
+  query: z.string().trim().min(1).max(120).optional(),
+});
+
 export const toolSearchSchema = z.object({
   query: z.string().trim().max(120).optional(),
   source: z.string().trim().optional(),
