@@ -28,6 +28,7 @@ import {
 import {
   countMembersByRole,
   deleteRoleRow,
+  findCountedRoleRow,
   findRoleRow,
   insertRoleRow,
   listRoleRows,
@@ -45,7 +46,7 @@ import {
 } from "@/modules/organizations/services/permission.service";
 import type { MemberAccess, ResolvedRole, RoleRow } from "@/modules/organizations/types/role.types";
 
-const toView = ({ id, name, icon, color, permissions }: RoleRow, counts: Map<string, number>): RoleView => ({
+const toView = ({ id, name, icon, color, permissions }: RoleRow, memberCount: number): RoleView => ({
   id,
   name,
   builtIn: false,
@@ -53,7 +54,7 @@ const toView = ({ id, name, icon, color, permissions }: RoleRow, counts: Map<str
   icon,
   color,
   permissions: resolvePermissions(id, permissions),
-  memberCount: counts.get(id) ?? 0,
+  memberCount,
 });
 
 export const listRoles = (organizationId: string): Result<RoleView[]> => {
@@ -70,7 +71,7 @@ export const listRoles = (organizationId: string): Result<RoleView[]> => {
     permissions: [...BUILT_IN_ROLE_PERMISSIONS[id]],
     memberCount: counts.data.get(id) ?? 0,
   }));
-  return ok([...builtIns, ...rows.data.map((row) => toView(row, counts.data))]);
+  return ok([...builtIns, ...rows.data.map((row) => toView(row, counts.data.get(row.id) ?? 0))]);
 };
 
 export const resolveRole = (organizationId: string, id: OrganizationRole): Result<ResolvedRole> => {
@@ -132,10 +133,9 @@ const editableRole = (organizationId: string, id: string): Result<RoleRow> => {
 };
 
 const findRoleView = (organizationId: string, id: string): Result<RoleView> => {
-  const roles = listRoles(organizationId);
-  if (roles.error) return roles;
-  const role = roles.data.find((candidate) => candidate.id === id);
-  return role ? ok(role) : fail("ROLE_NOT_FOUND");
+  const row = findCountedRoleRow(organizationId, id);
+  if (row.error) return row;
+  return row.data ? ok(toView(row.data, row.data.memberCount)) : fail("ROLE_NOT_FOUND");
 };
 
 export const createRole = async (
