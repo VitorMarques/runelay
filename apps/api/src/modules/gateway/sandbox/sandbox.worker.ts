@@ -27,8 +27,10 @@ import type {
 declare const self: Worker;
 
 const WASM_PAGE_BYTES = 64 * 1024;
-const QUICKJS_MIN_PAGES = 256;
+const QUICKJS_INITIAL_PAGES = 256;
 const WASM_OVERHEAD_BYTES = 5 * 1024 * 1024;
+const WASM_HEADROOM_BYTES = 256 * 1024;
+const UNDESCRIBED_ERRORS = ["null", "Error: "];
 
 let quickjsModule: Promise<WebAssembly.Module> | undefined;
 
@@ -49,6 +51,8 @@ const CHECKED_VARIANT: QuickJSSyncVariant = {
       const module = await load(options);
       const malloc = module._malloc;
       module._malloc = (size) => {
+        const headroom = malloc(size + WASM_HEADROOM_BYTES);
+        if (headroom !== 0) module._free(headroom);
         const pointer = malloc(size);
         if (pointer === 0) throw new Error("out of memory");
         return pointer;
@@ -81,11 +85,14 @@ const callHost = (source: string, name: string, args: string) => {
 };
 
 const evaluate = async (code: string, manifest: SandboxManifest, limits: SandboxLimits): Promise<SandboxOutcome> => {
-  const pages = Math.max(QUICKJS_MIN_PAGES, Math.ceil((limits.memoryBytes + WASM_OVERHEAD_BYTES) / WASM_PAGE_BYTES));
-  const wasmMemory = new WebAssembly.Memory({ initial: pages, maximum: pages });
+  const wasmMemory = new WebAssembly.Memory({
+    initial: QUICKJS_INITIAL_PAGES,
+    maximum: Math.max(QUICKJS_INITIAL_PAGES, Math.ceil((limits.memoryBytes + WASM_OVERHEAD_BYTES) / WASM_PAGE_BYTES)),
+  });
   const quickjs = await newQuickJSWASMModule(newVariant(CHECKED_VARIANT, { wasmModule: compileQuickJS, wasmMemory }));
   const runtime = quickjs.newRuntime();
   const context = runtime.newContext();
+  runtime.newContext = () => context;
   const startedAt = performance.now();
   const logs: string[] = [];
   const pending = new Set<QuickJSDeferredPromise>();
@@ -104,9 +111,10 @@ const evaluate = async (code: string, manifest: SandboxManifest, limits: Sandbox
   };
 
   const describeFailure = (message: string) => {
+    const exhausted = UNDESCRIBED_ERRORS.includes(message) && wasmMemory.buffer.byteLength > limits.memoryBytes;
     if (stop === "cpu") return SANDBOX_MESSAGES.cpu(limits);
     if (stop === "wall") return SANDBOX_MESSAGES.wall(limits);
-    if (/out of memory|out of bounds memory access/i.test(message)) return SANDBOX_MESSAGES.memory(limits);
+    if (exhausted || /out of memory|out of bounds memory access/i.test(message)) return SANDBOX_MESSAGES.memory(limits);
     return message;
   };
 

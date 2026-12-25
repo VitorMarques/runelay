@@ -194,6 +194,23 @@ describe("runInSandbox", () => {
     expect((await run("return 42;")).data?.result).toBe(42);
   });
 
+  test("keeps every tool call when the wasm memory grows while they are created", async () => {
+    for (const mebibytes of [8, 9, 10, 11, 12]) {
+      const result = await run(
+        `const kept = Array.from({ length: ${mebibytes * 990} }, (_, index) => "x".repeat(1000) + index);
+        const calls = Array.from({ length: 3000 }, () => tools.github.get_user({}));
+        return (await Promise.all(calls)).filter(({ data }) => data.id === 7).length;`,
+        EXECUTE_LIMITS,
+      );
+      expect(result.error).toBeNull();
+      expect(result.data?.result).toBe(3000);
+    }
+  });
+
+  test("keeps a thrown null as it is while memory is available", async () => {
+    expect((await run("throw null;")).error?.message).toBe("null");
+  });
+
   test("drops a worker that reports a crashed teardown", async () => {
     const crashed = fail("EXECUTE_FAILED", "original error");
     const terminate = spyOn(Worker.prototype, "terminate");
