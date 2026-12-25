@@ -133,7 +133,7 @@ describe("connectMcpRemote", () => {
   test.each([
     ["/sse-locked", "NEEDS_AUTH"],
     ["/sse-dropped", "CONNECTION_FAILED"],
-  ])("closes the failed SSE fallback on %s and keeps %s when closing also fails", async (path, code) => {
+  ] as const)("closes the failed SSE fallback on %s and keeps %s when closing also fails", async (path, code) => {
     const closeTransport = SSEClientTransport.prototype.close;
     const close = spyOn(SSEClientTransport.prototype, "close").mockImplementation(async function (
       this: SSEClientTransport,
