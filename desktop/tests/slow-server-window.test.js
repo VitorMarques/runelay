@@ -119,14 +119,14 @@ test("a server that never answers still shows the window and ends in the usual d
   window.emit("ready-to-show");
   expect(window.shows).toBe(1);
 
-  await advance(14_000);
+  await advance(29_000);
   expect(window.stops).toBe(1);
   for (const [index, delay] of [1_000, 2_000, 4_000, 8_000].entries()) {
     expect(window.loads).toHaveLength(index + 1);
     expect(dialogs).toHaveLength(0);
     await advance(delay);
     expect(window.loads).toHaveLength(index + 2);
-    await advance(15_000);
+    await advance(30_000);
   }
   expect(dialogs).toHaveLength(1);
   expect(dialogs[0].message).toBe("Couldn't reach the server");
