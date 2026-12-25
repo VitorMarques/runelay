@@ -204,7 +204,7 @@ const watchFolders = (root, onChange, log) => {
     }
   };
 
-    watchFolder(root);
+  watchFolder(root);
   watchQueue(subfolders(root));
   return {
     close: () => {
