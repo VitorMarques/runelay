@@ -177,8 +177,6 @@ export const listActivityCalls = (
       status: status === undefined ? null : status === "ok" ? 1 : 0,
       query: query ? likePattern(query) : null,
     };
-    const total =
-      db.query<{ total: number }, typeof params>(`SELECT COUNT(*) AS total ${CALLS_FILTER}`).get(params)?.total ?? 0;
     const rows = db
       .query<
         Omit<ActivityCallView, "ok" | "cached"> & { ok: 0 | 1; cached: 1 | null },
@@ -189,6 +187,9 @@ export const listActivityCalls = (
          ${CALLS_FILTER} ORDER BY t.created_at DESC, t.id DESC LIMIT $limit OFFSET $cursor`,
       )
       .all({ ...params, limit, cursor });
+    if (rows.length < limit && (cursor === 0 || rows.length > 0)) return { total: cursor + rows.length, rows };
+    const total =
+      db.query<{ total: number }, typeof params>(`SELECT COUNT(*) AS total ${CALLS_FILTER}`).get(params)?.total ?? 0;
     return { total, rows };
   }, "STORAGE_FAILED");
   if (result.error) return result;
