@@ -18,6 +18,10 @@
 
 - Local command connections (`RUNELAY_ENABLE_STDIO`) can only be created or edited by the server admin, the first account on the server, and only start in organizations that account belongs to.
 
+### Command line
+
+- A `runelay login` approved in the browser but not picked up by the terminal before its 5-minute code expires now has to be started again. Before, the approved login could still be picked up after that.
+
 ### Activity
 
 - The Activity page has a "Usage" view: calls, error rate, estimated tokens and last use of each agent, with period, search and sort. People who manage members can also see it by member; everyone else sees only their own usage.
