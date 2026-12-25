@@ -65,6 +65,10 @@
 
 - Editing a tool policy keeps the quotes of a condition value that is itself quoted text, so saving without changes no longer alters which calls the policy matches.
 
+### Search fields
+
+- Leaving a page or switching tabs right after typing no longer runs the old search, and the field follows the active search when it changes elsewhere.
+
 ## v1.3.9
 
 ### Connectors
