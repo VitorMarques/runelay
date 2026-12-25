@@ -39,7 +39,11 @@ afterAll(() => {
 });
 
 const create = (name: string, config: Record<string, unknown>, auth: { cookie?: string; bearer?: string } = {}) =>
-  call("/v1/sources", { method: "POST", json: { name, config }, ...(auth.bearer || auth.cookie ? auth : { cookie: account.cookie }) });
+  call("/v1/sources", {
+    method: "POST",
+    json: { name, config },
+    ...(auth.bearer || auth.cookie ? auth : { cookie: account.cookie }),
+  });
 
 describe("create and read", () => {
   test("creates an mcp source that connects and lists its tools", async () => {

@@ -22,10 +22,7 @@ const toView = ({ roleIds, ...row }: MemoryFolderViewRow): MemoryFolderView => (
 });
 
 export const readFolders = (organizationId: string, viewerId: string | null): MemoryFolderView[] =>
-  db
-    .query<MemoryFolderViewRow, (string | null)[]>(FOLDER_LIST_SQL)
-    .all(viewerId, organizationId, viewerId)
-    .map(toView);
+  db.query<MemoryFolderViewRow, (string | null)[]>(FOLDER_LIST_SQL).all(viewerId, organizationId, viewerId).map(toView);
 
 export const listFolders = (organizationId: string, viewerId: string | null = null): Result<MemoryFolderView[]> =>
   attemptSync(() => readFolders(organizationId, viewerId), "STORAGE_FAILED");

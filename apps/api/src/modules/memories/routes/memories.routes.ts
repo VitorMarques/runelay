@@ -75,10 +75,7 @@ export const memoriesRoutes = new Hono<AppEnv>()
     }
     const allowed = await allowVisibility(input.visibility, c.var.viewerId);
     if (allowed.error) return respond(c, allowed);
-    return respond(
-      c,
-      updateMemory(c.var.organizationId, c.req.param("slug"), input, c.var.viewerId, c.var.authMethod),
-    );
+    return respond(c, updateMemory(c.var.organizationId, c.req.param("slug"), input, c.var.viewerId, c.var.authMethod));
   })
   .delete("/:slug", requirePermission("memories.delete"), (c) =>
     respond(c, deleteMemory(c.var.organizationId, c.req.param("slug"), c.var.viewerId)),

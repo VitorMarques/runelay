@@ -89,7 +89,10 @@ const removeKeyRows = (organizationId: string, id: string) => {
 };
 
 export const deleteApiKeyRow = (organizationId: string, id: string): Result<null> => {
-  const deleted = attemptSync(db.transaction(() => removeKeyRows(organizationId, id)), "STORAGE_FAILED");
+  const deleted = attemptSync(
+    db.transaction(() => removeKeyRows(organizationId, id)),
+    "STORAGE_FAILED",
+  );
   if (deleted.error) return deleted;
   return deleted.data.changes ? ok(null) : fail("API_KEY_NOT_FOUND");
 };
