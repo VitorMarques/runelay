@@ -1,10 +1,18 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { join, relative, sep } from "node:path";
 
 const DEBOUNCE_MS = 5_000;
 const RETRY_MS = 60_000;
 const PUSH_TIMEOUT_MS = 30_000;
+const SIZE_CHECK_TIMEOUT_MS = 5_000;
 const BATCH_SIZE = 20;
+const PAYLOAD_TARGET_BYTES = 25 * 1024 * 1024;
+const PAYLOAD_PREFIX = '{"skills":[';
+const PAYLOAD_SUFFIX = "]}";
+const PAYLOAD_ENVELOPE_BYTES = PAYLOAD_PREFIX.length + PAYLOAD_SUFFIX.length;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
 const ENTRY_FILE = "SKILL.md";
 const MARKER_FILES = [".runelay", ".runelay-cloud"];
 const FILE_MAX_BYTES = 200 * 1024;
@@ -129,17 +137,71 @@ export const readSkill = (directory, name) => {
   };
 };
 
-const pushBatch = async ({ url, apiKey }, skills) => {
-  const response = await fetch(`${url}/v1/skills/import`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ skills }),
-    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+export const encodeSkill = (skill) => {
+  const json = JSON.stringify(skill);
+  return { slug: skill.slug, json, bytes: Buffer.byteLength(json) };
+};
+
+export const encodePayload = (items) => `${PAYLOAD_PREFIX}${items.map(({ json }) => json).join(",")}${PAYLOAD_SUFFIX}`;
+
+export const packBatches = (items, targetBytes = PAYLOAD_TARGET_BYTES) => {
+  const fits = ({ bytes }) => PAYLOAD_ENVELOPE_BYTES + bytes <= targetBytes;
+  const batches = [];
+  let total = 0;
+  for (const item of [...items.filter(fits), ...items.filter((item) => !fits(item))]) {
+    const current = batches.at(-1);
+    if (current && current.length < BATCH_SIZE && total + 1 + item.bytes <= targetBytes) {
+      current.push(item);
+      total += 1 + item.bytes;
+      continue;
+    }
+    batches.push([item]);
+    total = PAYLOAD_ENVELOPE_BYTES + item.bytes;
+  }
+  return batches;
+};
+
+const isSizeRefused = (url, headers, bytes) =>
+  new Promise((resolve) => {
+    const open = url.startsWith("https:") ? httpsRequest : httpRequest;
+    const request = open(url, {
+      method: "POST",
+      agent: false,
+      headers: { ...headers, "content-length": bytes },
+      signal: AbortSignal.timeout(SIZE_CHECK_TIMEOUT_MS),
+    });
+    const finish = (refused) => {
+      resolve(refused);
+      request.destroy();
+    };
+    request.on("response", ({ statusCode }) => finish(statusCode === HTTP_PAYLOAD_TOO_LARGE));
+    request.on("error", () => finish(false));
+    request.flushHeaders();
   });
+
+const pushBatch = async ({ url, apiKey }, items) => {
+  const target = `${url}/v1/skills/import`;
+  const headers = { "content-type": "application/json", authorization: `Bearer ${apiKey}` };
+  const body = encodePayload(items);
+  const signal = AbortSignal.timeout(PUSH_TIMEOUT_MS);
+  const response = await fetch(target, { method: "POST", headers, body, signal }).catch(async (error) => {
+    if (await isSizeRefused(target, headers, Buffer.byteLength(body))) return null;
+    throw error;
+  });
+  if (!response || response.status === HTTP_PAYLOAD_TOO_LARGE) return false;
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload || payload.error) {
     throw new Error(payload?.error?.message ?? `${url} respondeu HTTP ${response.status}`);
   }
+  return true;
+};
+
+const pushItems = async (connection, items, { onSent, onTooLarge }) => {
+  if (await pushBatch(connection, items)) return items.forEach(onSent);
+  if (items.length === 1) return onTooLarge(items[0]);
+  const middle = Math.ceil(items.length / 2);
+  await pushItems(connection, items.slice(0, middle), { onSent, onTooLarge });
+  await pushItems(connection, items.slice(middle), { onSent, onTooLarge });
 };
 
 const visibleSegments = (file) => {
@@ -164,11 +226,12 @@ const watchDirectory = (directory, onChange) => {
   return watchers;
 };
 
-export const createSkillSync = ({ directories, connection, onStatus, log }) => {
+export const createSkillSync = ({ directories, connection, onStatus, log, targetBytes }) => {
   let watchers = [];
   let pending = new Map();
   let timer = null;
   let syncing = false;
+  const tooLarge = new Map();
 
   const schedule = (delay) => {
     clearTimeout(timer);
@@ -188,19 +251,41 @@ export const createSkillSync = ({ directories, connection, onStatus, log }) => {
     syncing = true;
     const batch = pending;
     pending = new Map();
+    const hadTooLarge = tooLarge.size > 0;
+    let sent = 0;
+    const onSent = ({ key }) => {
+      batch.delete(key);
+      sent += 1;
+    };
+    const onTooLarge = ({ key, slug, bytes }) => {
+      batch.delete(key);
+      tooLarge.set(key, slug);
+      log(
+        `skills: "${slug}" gera um envio de ${bytes} bytes, acima do limite do servidor. Reduza os anexos para sincronizar.`,
+      );
+    };
     try {
-      const skills = [...batch.values()].flatMap(({ directory, name }) => {
+      const items = [...batch].flatMap(([key, { directory, name }]) => {
         try {
-          return readSkill(directory, name) ?? [];
+          const skill = readSkill(directory, name);
+          tooLarge.delete(key);
+          if (skill) return { key, ...encodeSkill(skill) };
+          batch.delete(key);
+          return [];
         } catch (error) {
           log(`skills: não consegui ler ${join(directory, name)}: ${error instanceof Error ? error.message : error}`);
           return [];
         }
       });
-      for (let index = 0; index < skills.length; index += BATCH_SIZE) {
-        await pushBatch(connection, skills.slice(index, index + BATCH_SIZE));
+      for (const group of packBatches(items, targetBytes)) {
+        await pushItems(connection, group, { onSent, onTooLarge });
       }
-      if (skills.length > 0) onStatus({ ok: true, at: new Date(), count: skills.length });
+      if (tooLarge.size > 0) {
+        const slugs = [...new Set(tooLarge.values())];
+        const message = `Skills grandes demais para sincronizar: ${slugs.join(", ")}. Reduza os anexos.`;
+        return onStatus({ ok: false, at: new Date(), message, tooLarge: slugs });
+      }
+      if (sent > 0 || hadTooLarge) onStatus({ ok: true, at: new Date(), count: sent });
     } catch (error) {
       for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
       const message = error instanceof Error ? error.message : String(error);
