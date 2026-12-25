@@ -8,14 +8,21 @@ const userData = mkdtempSync(join(tmpdir(), "runelay-slow-server-"));
 const home = "http://127.0.0.1:1";
 
 const windows = [];
+const dialogs = [];
 const handlers = new Map();
 
 class BrowserWindow extends EventEmitter {
   static getAllWindows = () => windows;
   shows = 0;
+  stops = 0;
   loads = [];
   webContents = Object.assign(new EventEmitter(), {
     setWindowOpenHandler: () => {},
+    isLoadingMainFrame: () => true,
+    stop: () => {
+      this.stops += 1;
+      this.finish();
+    },
   });
   constructor() {
     super();
@@ -66,7 +73,12 @@ mock.module("electron", () => ({
   BrowserWindow,
   Tray,
   clipboard: {},
-  dialog: {},
+  dialog: {
+    showMessageBox: (_window, options) => {
+      dialogs.push(options);
+      return new Promise(() => {});
+    },
+  },
   ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), on: () => {}, removeHandler: () => {} },
   Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
   Notification: { isSupported: () => false },
@@ -136,4 +148,33 @@ test("a slow server shows the window once after a second, never after closing or
   await advance(999);
   expect(closed.shows).toBe(0);
   expect(windows[4].shows).toBe(0);
+});
+
+test("a server that never answers is retried and ends in the usual dialog", async () => {
+  windows.at(-1).webContents.emit("did-navigate", {}, home, 200);
+  windows.at(-1).emit("closed");
+  app.emit("activate");
+  const hung = windows.at(-1);
+  await advance(30_000);
+  expect(hung.stops).toBe(1);
+  for (const [index, delay] of [1_000, 2_000, 4_000, 8_000].entries()) {
+    expect(hung.loads).toHaveLength(index + 1);
+    expect(dialogs).toHaveLength(0);
+    await advance(delay);
+    expect(hung.loads).toHaveLength(index + 2);
+    await advance(30_000);
+  }
+  expect(dialogs).toHaveLength(1);
+  expect(dialogs[0].message).toBe("Couldn't reach the server");
+});
+
+test("a page that starts loading within the limit is left alone", async () => {
+  windows.at(-1).emit("closed");
+  app.emit("activate");
+  const slow = windows.at(-1);
+  await advance(29_999);
+  slow.webContents.emit("did-navigate", {}, home, 200);
+  await advance(60_000);
+  expect(slow.stops).toBe(0);
+  expect(slow.loads).toEqual([home]);
 });
