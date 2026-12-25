@@ -89,6 +89,11 @@ export const startMcpUpstream = () => {
           ? new Response("unauthorized", { status: 401 })
           : new Response("method not allowed", { status: 405 });
       }
+      if (url.pathname === "/sse-dropped") {
+        return request.method === "GET"
+          ? new Response("", { headers: { "content-type": "text/event-stream" } })
+          : new Response("method not allowed", { status: 405 });
+      }
       if (url.pathname === "/.well-known/oauth-authorization-server") return json(authorizationServer(url.origin));
       if (url.pathname === "/register" && request.method === "POST") {
         const metadata = (await request.json()) as Record<string, unknown>;
