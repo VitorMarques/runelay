@@ -17,6 +17,7 @@ import type { ExecuteOutput } from "@/modules/gateway/types/gateway.types";
 import type {
   SandboxLimits,
   SandboxManifest,
+  SandboxOutcome,
   SandboxStop,
   SandboxToHost,
   SandboxToWorker,
@@ -25,7 +26,7 @@ import type {
 declare const self: Worker;
 
 const WASM_PAGE_BYTES = 64 * 1024;
-const QUICKJS_INITIAL_PAGES = 256;
+const QUICKJS_MIN_PAGES = 256;
 const WASM_OVERHEAD_BYTES = 5 * 1024 * 1024;
 
 let quickjsModule: Promise<WebAssembly.Module> | undefined;
@@ -35,6 +36,23 @@ const compileQuickJS = () => {
     .arrayBuffer()
     .then((bytes) => WebAssembly.compile(bytes));
   return quickjsModule;
+};
+
+const CHECKED_VARIANT: typeof RELEASE_SYNC = {
+  ...RELEASE_SYNC,
+  importModuleLoader: async () => {
+    const load = await RELEASE_SYNC.importModuleLoader();
+    return async (options) => {
+      const module = await load(options);
+      const malloc = module._malloc;
+      module._malloc = (size) => {
+        const pointer = malloc(size);
+        if (pointer === 0) throw new Error("out of memory");
+        return pointer;
+      };
+      return module;
+    };
+  },
 };
 
 const describeGuestError = (value: unknown) => {
@@ -59,16 +77,10 @@ const callHost = (source: string, name: string, args: string) => {
   return reply.promise;
 };
 
-const evaluate = async (
-  code: string,
-  manifest: SandboxManifest,
-  limits: SandboxLimits,
-): Promise<Result<ExecuteOutput>> => {
-  const wasmMemory = new WebAssembly.Memory({
-    initial: QUICKJS_INITIAL_PAGES,
-    maximum: Math.max(QUICKJS_INITIAL_PAGES, Math.ceil((limits.memoryBytes + WASM_OVERHEAD_BYTES) / WASM_PAGE_BYTES)),
-  });
-  const quickjs = await newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmModule: compileQuickJS, wasmMemory }));
+const evaluate = async (code: string, manifest: SandboxManifest, limits: SandboxLimits): Promise<SandboxOutcome> => {
+  const pages = Math.max(QUICKJS_MIN_PAGES, Math.ceil((limits.memoryBytes + WASM_OVERHEAD_BYTES) / WASM_PAGE_BYTES));
+  const wasmMemory = new WebAssembly.Memory({ initial: pages, maximum: pages });
+  const quickjs = await newQuickJSWASMModule(newVariant(CHECKED_VARIANT, { wasmModule: compileQuickJS, wasmMemory }));
   const runtime = quickjs.newRuntime();
   const context = runtime.newContext();
   const startedAt = performance.now();
@@ -142,6 +154,7 @@ const evaluate = async (
 
   let wallTimer: ReturnType<typeof setTimeout> | undefined;
   const hostHandles: QuickJSHandle[] = [];
+  let result: Result<ExecuteOutput>;
   try {
     const callHandle = context.newFunction("call", (sourceHandle, nameHandle, argsHandle) => {
       const source = context.getString(sourceHandle);
@@ -196,18 +209,21 @@ const evaluate = async (
       () => failWith(SANDBOX_MESSAGES.wall(limits)),
       Math.max(0, limits.wallMs - (performance.now() - startedAt)),
     );
-    return await outcome.promise;
+    result = await outcome.promise;
   } catch (error) {
-    return fail("EXECUTE_FAILED", describeFailure(errorMessage(error)));
-  } finally {
-    finished = true;
-    clearTimeout(wallTimer);
+    result = fail("EXECUTE_FAILED", describeFailure(errorMessage(error)));
+  }
+  finished = true;
+  clearTimeout(wallTimer);
+  const teardown = attemptSync(() => {
     for (const handle of hostHandles) if (handle.alive) handle.dispose();
     for (const deferred of pending) deferred.dispose();
     pending.clear();
     if (context.alive) context.dispose();
     if (runtime.alive) runtime.dispose();
-  }
+  }, "EXECUTE_FAILED");
+  if (!teardown.error) return { result, healthy: true };
+  return { result: result.error ? result : teardown, healthy: false };
 };
 
 self.onmessage = (event: MessageEvent<SandboxToWorker>) => {
@@ -220,7 +236,7 @@ self.onmessage = (event: MessageEvent<SandboxToWorker>) => {
   }
   replies.clear();
   evaluate(message.code, message.manifest, message.limits).then(
-    (result) => post({ type: "done", result }),
-    (error) => post({ type: "done", result: fail("EXECUTE_FAILED", errorMessage(error)) }),
+    (outcome) => post({ type: "done", ...outcome }),
+    (error) => post({ type: "done", result: fail("EXECUTE_FAILED", errorMessage(error)), healthy: false }),
   );
 };

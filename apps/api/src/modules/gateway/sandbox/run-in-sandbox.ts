@@ -12,6 +12,7 @@ import type { ExecuteOutput, ToolFn, ToolNamespace } from "@/modules/gateway/typ
 import type {
   SandboxLimits,
   SandboxManifest,
+  SandboxOutcome,
   SandboxToHost,
   SandboxToWorker,
 } from "@/modules/gateway/types/sandbox.types";
@@ -90,11 +91,11 @@ export const runInSandbox = async (
     );
     const running = takeWorker();
     worker = running;
-    const outcome = Promise.withResolvers<{ result: Result<ExecuteOutput>; healthy: boolean }>();
+    const outcome = Promise.withResolvers<SandboxOutcome>();
     const send = (message: SandboxToWorker) => running.postMessage(message);
     running.onmessage = (event: MessageEvent<SandboxToHost>) => {
       const message = event.data;
-      if (message.type === "done") return outcome.resolve({ result: message.result, healthy: true });
+      if (message.type === "done") return outcome.resolve({ result: message.result, healthy: message.healthy });
       callTool(tools, message.source, message.name, message.args).then((text) => {
         if (worker === running) send({ type: "reply", id: message.id, text });
       });

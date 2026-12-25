@@ -164,6 +164,39 @@ describe("runInSandbox", () => {
     }
   });
 
+  test("returns a connector result that grows the wasm memory", async () => {
+    const data = "x".repeat(6_000_000);
+    const result = await runInSandbox(
+      "return (await c.big()).data;",
+      { c: { big: async () => ok(data) } },
+      EXECUTE_LIMITS,
+    );
+    expect(result.error).toBeNull();
+    expect(result.data?.result === data).toBe(true);
+  });
+
+  test("reports the memory limit for connector results above it and keeps working", async () => {
+    for (const size of [12_000_000, 40_000_000]) {
+      const big: ToolNamespace = { c: { big: async () => ok("x".repeat(size)) } };
+      const result = await runInSandbox("return (await c.big()).data.length;", big, EXECUTE_LIMITS);
+      expect(result.error).toMatchObject({ code: "EXECUTE_FAILED", message: SANDBOX_MESSAGES.memory(EXECUTE_LIMITS) });
+      expect((await run("return 42;")).data?.result).toBe(42);
+    }
+  });
+
+  test("drops the worker whose teardown crashes and keeps the original error", async () => {
+    const terminate = spyOn(Worker.prototype, "terminate");
+    try {
+      const result = await run("const f = (n) => f(n + 1) + 1; return f(0);");
+      expect(result.error?.message).toContain("stack");
+      expect(terminate).toHaveBeenCalledTimes(1);
+      expect((await run("return 42;")).data?.result).toBe(42);
+      expect(terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      terminate.mockRestore();
+    }
+  });
+
   test("stops deep recursion at the stack limit", async () => {
     const result = await run("const f = (n) => f(n + 1) + 1; return f(0);");
     expect(result.error?.code).toBe("EXECUTE_FAILED");
