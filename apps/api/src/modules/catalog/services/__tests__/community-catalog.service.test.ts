@@ -13,6 +13,7 @@ import {
 } from "@/modules/catalog/services/community-catalog.service";
 import { communityEntry } from "@/modules/catalog/utils/__tests__/fixtures";
 import { catalogByUrlHash } from "@/modules/catalog/utils/catalog-index";
+import { searchCatalog } from "@/modules/gateway/services/agent-connections.service";
 import { storeSetting } from "@/modules/system/repositories/settings.repository";
 import { body, call, signUp, type TestAccount } from "../../../../../test/helpers";
 import { withEnv } from "../../../../../test/sources-helpers";
@@ -33,8 +34,8 @@ const mockList = (respond: () => Promise<Response>) => {
 
 const listOf = (entries: unknown) => async () => Response.json({ data: { entries }, error: null });
 
-const communityIds = async () => {
-  const { data } = await body<CatalogView>(await call("/v1/catalog", { cookie: account.cookie }));
+const communityIds = async (query = "") => {
+  const { data } = await body<CatalogView>(await call(`/v1/catalog?query=${query}`, { cookie: account.cookie }));
   return data.sections.find((section) => section.id === "community")?.items.map((item) => item.id) ?? [];
 };
 
@@ -59,6 +60,7 @@ afterEach(() => {
 
 test("lists the connectors approved on runelay cloud and asks again only after the ttl", async () => {
   const spy = mockList(listOf([remoteEntry]));
+  await refreshCommunityCatalog();
   expect(await communityIds()).toEqual(["acme-crm"]);
   expect(await communityIds()).toEqual(["acme-crm"]);
   expect(spy).toHaveBeenCalledTimes(1);
@@ -67,7 +69,44 @@ test("lists the connectors approved on runelay cloud and asks again only after t
 
   setSystemTime(NOW + COMMUNITY_CATALOG_TTL_MS);
   mockList(listOf([]));
+  expect(await communityIds()).toEqual(["acme-crm"]);
+  await refreshCommunityCatalog();
   expect(await communityIds()).toEqual([]);
+});
+
+test("opens with the list in memory while a single refresh is pending", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const spy = mockList(() => pending.promise);
+  const opened = await Promise.all([communityIds(), communityIds(), communityIds()]);
+  for (const ids of opened) expect(ids).toContain("guara-cloud");
+  expect(spy).toHaveBeenCalledTimes(1);
+  pending.resolve(await listOf([remoteEntry])());
+  await refreshCommunityCatalog();
+  expect(await communityIds()).toEqual(["acme-crm"]);
+  expect(spy).toHaveBeenCalledTimes(1);
+});
+
+test("finds an entry that only the fresh list has when searching", async () => {
+  mockList(listOf([remoteEntry]));
+  expect(await communityIds("acme")).toEqual(["acme-crm"]);
+  resetCommunityCatalog();
+  const { data } = await searchCatalog(account.organizationId);
+  expect(data?.map((item) => item.id)).toContain("acme-crm");
+});
+
+test("installs an entry that only the fresh list has", async () => {
+  const spy = mockList(listOf([]));
+  const install = (id: string) => call("/v1/catalog/install", { method: "POST", cookie: account.cookie, json: { id } });
+  expect((await install("acme-crm")).status).toBe(404);
+  resetCommunityCatalog();
+  spy.mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request) =>
+        String(input) === COMMUNITY_CATALOG_URL ? listOf([remoteEntry])() : new Response("down", { status: 502 }),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  expect((await install("acme-crm")).status).toBe(201);
 });
 
 test("shares one request between concurrent readers", async () => {
@@ -78,7 +117,7 @@ test("shares one request between concurrent readers", async () => {
 
 test("keeps the last list when the request fails or answers something else", async () => {
   mockList(listOf([remoteEntry]));
-  expect(await communityIds()).toEqual(["acme-crm"]);
+  await refreshCommunityCatalog();
   const failures = [
     () => Promise.reject(new Error("offline")),
     async () => new Response("down", { status: 502 }),
@@ -89,6 +128,7 @@ test("keeps the last list when the request fails or answers something else", asy
   for (const [index, failure] of failures.entries()) {
     setSystemTime(NOW + (index + 1) * COMMUNITY_CATALOG_TTL_MS);
     mockList(failure);
+    await refreshCommunityCatalog();
     expect(await communityIds()).toEqual(["acme-crm"]);
   }
 });

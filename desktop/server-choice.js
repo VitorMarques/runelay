@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { MAX_URL_LENGTH } from "./server-url.js";
 
 export const CHOOSER_MODES = Object.freeze({
@@ -9,12 +10,29 @@ export const CHOOSER_MODES = Object.freeze({
 export const CHOOSER_FOCUS = Object.freeze(["cloud", "remote"]);
 
 export const RECONNECT_DELAYS_MS = Object.freeze([1_000, 2_000, 4_000, 8_000]);
+export const RECONNECT_PROBE_INTERVAL_MS = 500;
+const RECONNECT_PROBE_TIMEOUT_MS = 1_000;
 
 export const chooserOptions = (mode) => CHOOSER_MODES[mode] ?? CHOOSER_MODES.setup;
 
 export const chooserFocus = (focus) => (CHOOSER_FOCUS.includes(focus) ? focus : null);
 
 export const reconnectDelay = (attempt) => RECONNECT_DELAYS_MS[attempt] ?? null;
+
+export const answersHealth = (base, signal) =>
+  fetch(`${base}/health`, { signal })
+    .then(async (response) => (await response.text()).trim() === "ok" && response.ok)
+    .catch(() => false);
+
+export const waitForHealth = async (base, signal) => {
+  while (!signal.aborted) {
+    await wait(RECONNECT_PROBE_INTERVAL_MS, null, { signal }).catch(() => null);
+    if (signal.aborted) return false;
+    const healthy = await answersHealth(base, AbortSignal.any([signal, AbortSignal.timeout(RECONNECT_PROBE_TIMEOUT_MS)]));
+    if (healthy) return !signal.aborted;
+  }
+  return false;
+};
 
 export const listedServers = (servers, active) =>
   servers
